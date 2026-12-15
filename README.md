@@ -11,6 +11,12 @@ bundle install
 bundle exec rspec
 ```
 
+## Releasing
+
+1. Run the **Bump Version** workflow from the Actions tab. `auto` picks the level from the commits since the last release tag; before the first tag exists, choose a level yourself.
+2. Review and merge the pull request it opens.
+3. Approve the `release` environment deployment. The Release workflow then tags `v<version>` and publishes the gem to RubyGems.org.
+
 ## License
 
 Released under the [MIT License](LICENSE).
