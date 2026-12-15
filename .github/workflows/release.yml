@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # push the release tag
+      id-token: write # OIDC token for RubyGems.org trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          ruby-version: ruby
+      # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
+      # (`require "bundler/gem_tasks"` in the Rakefile).
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
+        with:
+          # RubyGems.org account ID, set as a repository variable. Needed only for
+          # the first push through a pending trusted publisher; remove it after
+          # the first release.
+          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
