@@ -1,47 +1,128 @@
 name: Release
 
+# Releases the version in lib/rspec/lean/version.rb when RubyGems.org does not
+# list it. The workflow pushes the tag before publishing the gem. RubyGems.org
+# trusts this file name and the `release` environment, so keep both.
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  push:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the code to read the version
+    outputs:
+      needed: ${{ steps.version.outputs.needed }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Allow only main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases run only from main, not $GITHUB_REF"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check whether the version is published
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec/lean/version.rb)
+          if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Could not find VERSION = \"x.y.z\" in lib/rspec/lean/version.rb"
+            exit 1
+          fi
+
+          published=$(VERSION="$version" bash scripts/rubygems-version-published.sh)
+          if [ "$published" = true ]; then
+            needed=false
+            summary="v$version is already published; nothing to release."
+          else
+            needed=true
+            summary="v$version is unpublished; releasing it after the \`release\` environment approval."
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$summary" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    concurrency:
+      group: release-v${{ needs.check.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: read # check out the code; the tag already exists, so nothing is pushed to git
+      contents: write # push the v<version> tag before publishing the gem
       id-token: write # OIDC token for RubyGems.org trusted publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history for the main branch check
-          persist-credentials: false
-      - name: Check that the tagged commit is on main
+          persist-credentials: false # release-gem sets up its own git credentials
+      - name: Recheck whether the version is published
+        id: publication
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
-            echo "::error::Tagged commit $GITHUB_SHA is not on main"
-            exit 1
+          set -euo pipefail
+          published=$(bash scripts/rubygems-version-published.sh)
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          if [ "$published" = true ]; then
+            echo "v$VERSION is already published; skipping this release." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        if: steps.publication.outputs.published == 'false'
         with:
           bundler-cache: true
           ruby-version: "4.0" # keep in the CI matrix
-      - name: Check that the tag matches the gem version
-        run: |
-          version="$(ruby -Ilib -rrspec/lean/version -e 'print RSpec::Lean::VERSION')"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match gem version $version (expected v$version)"
-            exit 1
-          fi
       - name: Run tests
+        if: steps.publication.outputs.published == 'false'
         run: bundle exec rspec
+      - name: Push release tag
+        if: steps.publication.outputs.published == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          ref="refs/tags/$tag"
+
+          status=0
+          git ls-remote --exit-code --refs origin "$ref" >/dev/null || status=$?
+          case "$status" in
+            0)
+              # Make the tag available to Bundler even after a shallow checkout.
+              git fetch --no-tags origin "$ref:$ref"
+              if [ "$(git rev-parse "$ref^{commit}")" != "$GITHUB_SHA" ]; then
+                echo "::error::$tag on origin does not point to $GITHUB_SHA. Re-run the original failed release run."
+                exit 1
+              fi
+              echo "$tag is already on origin at $GITHUB_SHA. Skipping tag push."
+              ;;
+            2)
+              git tag "$tag" "$GITHUB_SHA"
+              header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+              git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${header}" \
+                push --no-follow-tags origin "$ref:$ref"
+              ;;
+            *)
+              echo "::error::Could not list tags on origin"
+              exit "$status"
+              ;;
+          esac
       # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
-      # (`require "bundler/gem_tasks"` in the Rakefile).
+      # (`require "bundler/gem_tasks"` in the Rakefile). Bundler sees the local
+      # tag and skips its Git push.
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
+        if: steps.publication.outputs.published == 'false'
         with:
           # RubyGems.org account ID, set as a repository variable. Needed only for
           # the first push through a pending trusted publisher; remove it after

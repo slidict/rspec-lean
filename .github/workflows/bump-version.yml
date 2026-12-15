@@ -1,0 +1,185 @@
+name: Bump Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version segment to bump.
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions: {}
+
+jobs:
+  bump-version:
+    name: Bump gem version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the bump branch
+      pull-requests: write # open the bump pull request
+
+    steps:
+      - name: Allow only main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Bump Version runs only from main, not $GITHUB_REF"
+            exit 1
+          fi
+      # No token is left in .git/config; the push below carries its own header.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # lib/rspec/lean/version.rb is the single source of truth for the version.
+      # The release workflow releases whatever version it finds there and creates
+      # the tag itself.
+      - name: Calculate next version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          current=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec/lean/version.rb)
+          if [[ ! $current =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Could not find VERSION = \"x.y.z\" in lib/rspec/lean/version.rb"
+            exit 1
+          fi
+
+          level=$BUMP
+          decision=$(mktemp "$RUNNER_TEMP/version-decision.XXXXXX")
+          if [ "$BUMP" = auto ]; then
+            tag=v$current
+            if ! base=$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null) ||
+              ! git merge-base --is-ancestor "$base" HEAD; then
+              printf 'No release tag %s was found in the current history. Release the pending version first or choose a manual level.\n' "$tag" >&2
+              exit 1
+            fi
+            if resolution=$(bash scripts/resolve-version-bump.sh "$base" HEAD); then
+              level=${resolution%%$'\n'*}
+            else
+              status=$?
+              if [ "$status" -eq 2 ]; then
+                printf 'nothing to release since %s\n' "$tag" >&2
+              fi
+              exit "$status"
+            fi
+            {
+              printf 'Level: %s (auto), decided by:\n\n' "$level"
+              if [[ $resolution == *$'\n'* ]]; then
+                # Indent commit text as literal Markdown.
+                sed 's/^/    /' <<< "${resolution#*$'\n'}"
+              else
+                printf 'No Conventional Commits matched.\n'
+              fi
+            } > "$decision"
+          else
+            printf 'Level: %s (manual)\n' "$level" > "$decision"
+          fi
+
+          IFS=. read -r major minor patch <<< "$current"
+          case "$level" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+            *) echo "Unsupported bump value" >&2; exit 1 ;;
+          esac
+
+          {
+            echo "current=$current"
+            echo "next=$major.$minor.$patch"
+            echo "decision=$decision"
+          } >> "$GITHUB_OUTPUT"
+          cat "$decision" >> "$GITHUB_STEP_SUMMARY"
+
+      # Gemfile.lock records the version under both PATH and CHECKSUMS. CI and the
+      # release install with a frozen lockfile, so it has to change together.
+      - name: Update version
+        env:
+          CURRENT: ${{ steps.version.outputs.current }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          current_re=${CURRENT//./\\.}
+          sed -i "s/VERSION = \"${current_re}\"/VERSION = \"${NEXT}\"/" lib/rspec/lean/version.rb
+          sed -i "s/^\( *rspec-lean (\)${current_re})/\1${NEXT})/" Gemfile.lock
+          grep -qF "VERSION = \"${NEXT}\"" lib/rspec/lean/version.rb
+          grep -qxF "    rspec-lean (${NEXT})" Gemfile.lock
+          if grep -F "rspec-lean (${CURRENT})" Gemfile.lock; then
+            echo "::error::Gemfile.lock still contains rspec-lean ${CURRENT}"
+            exit 1
+          fi
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0"
+      - name: Verify version bump
+        env:
+          BUNDLE_FROZEN: "true"
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          bundle install
+          bundle exec rspec
+          gem build rspec-lean.gemspec
+          rm "rspec-lean-${NEXT}.gem"
+
+      - name: Commit version bump
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          branch="bump-version-v${NEXT}"
+          status=0
+          git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null || status=$?
+          case "$status" in
+            0)
+              echo "::error::Branch $branch already exists on origin. Use the existing bump branch."
+              exit 1
+              ;;
+            2) ;;
+            *)
+              echo "::error::Could not check whether branch $branch exists on origin"
+              exit "$status"
+              ;;
+          esac
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add lib/rspec/lean/version.rb Gemfile.lock
+          git commit -m "chore: bump version to v${NEXT}"
+
+          # Passed on the command line rather than written to .git/config, so the
+          # credential lives for the length of this one command.
+          header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${header}" \
+            push origin "$branch"
+
+      - name: Create pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT: ${{ steps.version.outputs.next }}
+          DECISION: ${{ steps.version.outputs.decision }}
+        run: |
+          set -euo pipefail
+          body=$(mktemp "$RUNNER_TEMP/version-pr.XXXXXX")
+          {
+            printf '%s\n\n' "Bump rspec-lean to v${NEXT}. Merging this releases v${NEXT} to RubyGems.org once the \`release\` environment deployment is approved."
+            printf '%s\n\n' 'CI does not start automatically on this pull request. Close and reopen it to start CI.'
+            cat "$DECISION"
+          } > "$body"
+          gh pr create \
+            --base main \
+            --head "bump-version-v${NEXT}" \
+            --title "chore: bump version to v${NEXT}" \
+            --body-file "$body"
