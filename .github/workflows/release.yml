@@ -2,8 +2,9 @@ name: Release
 
 # Releases the version in lib/rspec/lean/version.rb whenever main has one without
 # a matching v<version> tag. Nobody pushes a tag by hand: merging the pull request
-# from the Bump Version workflow starts the release, and `rake release` creates the
-# tag. RubyGems.org trusts this file name and the `release` environment, so keep both.
+# from the Bump Version workflow starts the release, which pushes the tag before
+# publishing the gem. RubyGems.org trusts this file name and the `release`
+# environment, so keep both.
 on:
   push:
     branches:
@@ -69,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write # `rake release` creates and pushes the v<version> tag
+      contents: write # push the v<version> tag before publishing the gem
       id-token: write # OIDC token for RubyGems.org trusted publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,10 +82,42 @@ jobs:
           ruby-version: "4.0" # keep in the CI matrix
       - name: Run tests
         run: bundle exec rspec
+      - name: Push release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec/lean/version.rb)
+          tag="v$version"
+          ref="refs/tags/$tag"
+
+          status=0
+          git ls-remote --exit-code --refs origin "$ref" >/dev/null || status=$?
+          case "$status" in
+            0)
+              # Make the tag available to Bundler even after a shallow checkout.
+              git fetch --no-tags origin "$ref:$ref"
+              if [ "$(git rev-parse "$ref^{commit}")" != "$GITHUB_SHA" ]; then
+                echo "::error::$tag on origin does not point to $GITHUB_SHA"
+                exit 1
+              fi
+              echo "$tag is already on origin at $GITHUB_SHA. Skipping tag push."
+              ;;
+            2)
+              git tag "$tag" "$GITHUB_SHA"
+              header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+              git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${header}" \
+                push --no-follow-tags origin "$ref:$ref"
+              ;;
+            *)
+              echo "::error::Could not list tags on origin"
+              exit "$status"
+              ;;
+          esac
       # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
-      # (`require "bundler/gem_tasks"` in the Rakefile). The tag is pushed before
-      # the gem. If the gem push fails, use "Re-run failed jobs": a new run would
-      # find the tag and skip the release.
+      # (`require "bundler/gem_tasks"` in the Rakefile). Bundler sees the local
+      # tag and skips its Git push. If publishing fails after the tag is pushed,
+      # use "Re-run failed jobs". A new run would skip the tagged version.
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
         with:
           # RubyGems.org account ID, set as a repository variable. Needed only for

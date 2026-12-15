@@ -112,6 +112,20 @@ jobs:
             exit 1
           fi
 
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0"
+      - name: Verify version bump
+        env:
+          BUNDLE_FROZEN: "true"
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          bundle install
+          bundle exec rspec
+          gem build rspec-lean.gemspec
+          rm "rspec-lean-${NEXT}.gem"
+
       - name: Commit version bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,6 +156,7 @@ jobs:
           body=$(mktemp "$RUNNER_TEMP/version-pr.XXXXXX")
           {
             printf '%s\n\n' "Bump rspec-lean to v${NEXT}. Merging this releases v${NEXT} to RubyGems.org once the \`release\` environment deployment is approved."
+            printf '%s\n\n' 'CI does not start automatically on this pull request. Close and reopen it to start CI.'
             cat "$DECISION"
           } > "$body"
           gh pr create \
