@@ -12,16 +12,33 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write # push the release tag
+      contents: read # check out the code; the tag already exists, so nothing is pushed to git
       id-token: write # OIDC token for RubyGems.org trusted publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # full history for the main branch check
           persist-credentials: false
+      - name: Check that the tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::Tagged commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: true
-          ruby-version: ruby
+          ruby-version: "4.0" # keep in the CI matrix
+      - name: Check that the tag matches the gem version
+        run: |
+          version="$(ruby -Ilib -rrspec/lean/version -e 'print RSpec::Lean::VERSION')"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match gem version $version (expected v$version)"
+            exit 1
+          fi
+      - name: Run tests
+        run: bundle exec rspec
       # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
       # (`require "bundler/gem_tasks"` in the Rakefile).
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
