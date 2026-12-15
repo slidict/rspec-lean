@@ -1,10 +1,8 @@
 name: Release
 
-# Releases the version in lib/rspec/lean/version.rb whenever main has one without
-# a matching v<version> tag. Nobody pushes a tag by hand: merging the pull request
-# from the Bump Version workflow starts the release, which pushes the tag before
-# publishing the gem. RubyGems.org trusts this file name and the `release`
-# environment, so keep both.
+# Releases the version in lib/rspec/lean/version.rb when RubyGems.org does not
+# list it. The workflow pushes the tag before publishing the gem. RubyGems.org
+# trusts this file name and the `release` environment, so keep both.
 on:
   push:
     branches:
@@ -13,17 +11,14 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
-      contents: read # check out the code and list tags
+      contents: read # check out the code to read the version
     outputs:
       needed: ${{ steps.version.outputs.needed }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Allow only main
         run: |
@@ -34,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check whether the version is already tagged
+      - name: Check whether the version is published
         id: version
         run: |
           set -euo pipefail
@@ -44,29 +39,44 @@ jobs:
             exit 1
           fi
 
-          # Exit status 2 means no such tag; anything else is a real failure.
-          status=0
-          git ls-remote --exit-code --tags origin "refs/tags/v$version" || status=$?
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          status=$(curl --silent --show-error --location --max-time 30 \
+            --output "$response" --write-out '%{http_code}' \
+            https://rubygems.org/api/v1/versions/rspec-lean.json)
           case "$status" in
-            0)
-              needed=false
-              summary="v$version is already tagged; nothing to release."
+            200)
+              needed=$(VERSION="$version" ruby -rjson -e '
+                versions = JSON.parse(STDIN.read)
+                unless versions.is_a?(Array) && versions.all? { |entry| entry.is_a?(Hash) && entry["number"].is_a?(String) }
+                  abort "::error::Unexpected RubyGems.org versions response"
+                end
+                puts versions.none? { |entry| entry["number"] == ENV.fetch("VERSION") }
+              ' < "$response")
               ;;
-            2)
+            404)
               needed=true
-              summary="v$version is not tagged yet; releasing it after the \`release\` environment approval."
               ;;
             *)
-              echo "::error::Could not list tags on origin"
-              exit "$status"
+              echo "::error::Could not list versions on RubyGems.org (HTTP $status)"
+              exit 1
               ;;
           esac
+          if [ "$needed" = true ]; then
+            summary="v$version is unpublished; releasing it after the \`release\` environment approval."
+          else
+            summary="v$version is already published; nothing to release."
+          fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "$summary" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: check
     if: needs.check.outputs.needed == 'true'
+    concurrency:
+      group: release-v${{ needs.check.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -98,7 +108,7 @@ jobs:
               # Make the tag available to Bundler even after a shallow checkout.
               git fetch --no-tags origin "$ref:$ref"
               if [ "$(git rev-parse "$ref^{commit}")" != "$GITHUB_SHA" ]; then
-                echo "::error::$tag on origin does not point to $GITHUB_SHA"
+                echo "::error::$tag on origin does not point to $GITHUB_SHA. Re-run the original failed release run."
                 exit 1
               fi
               echo "$tag is already on origin at $GITHUB_SHA. Skipping tag push."
@@ -116,8 +126,7 @@ jobs:
           esac
       # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
       # (`require "bundler/gem_tasks"` in the Rakefile). Bundler sees the local
-      # tag and skips its Git push. If publishing fails after the tag is pushed,
-      # use "Re-run failed jobs". A new run would skip the tagged version.
+      # tag and skips its Git push.
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
         with:
           # RubyGems.org account ID, set as a repository variable. Needed only for

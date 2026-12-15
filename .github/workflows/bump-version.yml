@@ -132,19 +132,32 @@ jobs:
           NEXT: ${{ steps.version.outputs.next }}
         run: |
           set -euo pipefail
+          branch="bump-version-v${NEXT}"
+          status=0
+          git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null || status=$?
+          case "$status" in
+            0)
+              echo "::error::Branch $branch already exists on origin. Use the existing bump branch."
+              exit 1
+              ;;
+            2) ;;
+            *)
+              echo "::error::Could not check whether branch $branch exists on origin"
+              exit "$status"
+              ;;
+          esac
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "bump-version-v${NEXT}"
+          git checkout -B "$branch"
           git add lib/rspec/lean/version.rb Gemfile.lock
           git commit -m "chore: bump version to v${NEXT}"
 
           # Passed on the command line rather than written to .git/config, so the
-          # credential lives for the length of this one command. Pushing to `origin`
-          # rather than to an authenticated URL keeps the remote-tracking refs that
-          # --force-with-lease compares against.
+          # credential lives for the length of this one command.
           header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${header}" \
-            push --force-with-lease origin "bump-version-v${NEXT}"
+            push origin "$branch"
 
       - name: Create pull request
         env:

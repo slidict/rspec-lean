@@ -34,13 +34,14 @@ breaking_footer() {
 }
 
 resolve_bump() {
-  local sha parents header normalized_header body rank merge
+  local sha parents header normalized_header body body_header rank merge
   local seen=0 highest=1 count=0
   local -a levels=(ignored patch minor major) deciding=()
   local breaking_header='^[a-z]+(\([^)]*\))?!: '
   local feature_header='^feat(\([^)]*\))?: '
   local conventional_header='^[a-z]+(\([^)]*\))?: '
   local bookkeeping='^Merge pull request #[0-9]+ from [^/[:space:]]+/bump-version-v[^[:space:]]+$'
+  local default_merge='^(Merge pull request #[0-9]+ from [^/[:space:]]+/[^[:space:]]+|Merge branch .+)$'
 
   while IFS= read -r -d '' sha &&
         IFS= read -r -d '' parents &&
@@ -50,7 +51,10 @@ resolve_bump() {
     if [[ $parents == *' '* ]]; then
       [[ $header =~ $bookkeeping ]] && continue
       merge=1
-      header=${body%%$'\n'*}
+      body_header=${body%%$'\n'*}
+      if [[ $header =~ $default_merge && -n $body_header ]]; then
+        header=$body_header
+      fi
     fi
     seen=1
     normalized_header=${header,,}
