@@ -1,13 +1,22 @@
 name: Release
 
-# Releases the version in lib/rspec/lean/version.rb when RubyGems.org does not
-# list it. The workflow pushes the tag before publishing the gem. RubyGems.org
+# Releases the selected gem when RubyGems.org does not list its version.
+# The workflow pushes the tag before publishing the gem. RubyGems.org
 # trusts this file name and the `release` environment, so keep both.
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      gem:
+        description: Gem to release.
+        required: true
+        default: rspec-lean
+        type: choice
+        options:
+          - rspec-lean
+          - minitest-lean
 
 permissions: {}
 
@@ -17,7 +26,9 @@ jobs:
     permissions:
       contents: read # check out the code to read the version
     outputs:
+      gem: ${{ steps.version.outputs.gem }}
       needed: ${{ steps.version.outputs.needed }}
+      tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Allow only main
@@ -31,23 +42,42 @@ jobs:
           persist-credentials: false
       - name: Check whether the version is published
         id: version
+        env:
+          GEM: ${{ github.event_name == 'workflow_dispatch' && inputs.gem || 'rspec-lean' }}
         run: |
           set -euo pipefail
-          version=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec/lean/version.rb)
+          case "$GEM" in
+            rspec-lean)
+              version_file=lib/rspec/lean/version.rb
+              tag_prefix=v
+              ;;
+            minitest-lean)
+              version_file=lib/minitest/lean/version.rb
+              tag_prefix=minitest-lean-v
+              ;;
+            *)
+              echo "::error::Unsupported gem"
+              exit 1
+              ;;
+          esac
+          version=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' "$version_file")
           if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Could not find VERSION = \"x.y.z\" in lib/rspec/lean/version.rb"
+            echo "::error::Could not find VERSION = \"x.y.z\" in $version_file"
             exit 1
           fi
 
+          tag="$tag_prefix$version"
           published=$(VERSION="$version" bash scripts/rubygems-version-published.sh)
           if [ "$published" = true ]; then
             needed=false
-            summary="v$version is already published; nothing to release."
+            summary="$tag is already published; nothing to release."
           else
             needed=true
-            summary="v$version is unpublished; releasing it after the \`release\` environment approval."
+            summary="$tag is unpublished; releasing it after the \`release\` environment approval."
           fi
+          echo "gem=$GEM" >> "$GITHUB_OUTPUT"
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "$summary" >> "$GITHUB_STEP_SUMMARY"
 
@@ -55,44 +85,52 @@ jobs:
     needs: check
     if: needs.check.outputs.needed == 'true'
     concurrency:
-      group: release-v${{ needs.check.outputs.version }}
+      group: release-${{ needs.check.outputs.tag }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write # push the v<version> tag before publishing the gem
+      contents: write # push the release tag before publishing the gem
       id-token: write # OIDC token for RubyGems.org trusted publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false # release-gem sets up its own git credentials
+          persist-credentials: false
       - name: Recheck whether the version is published
         id: publication
         env:
+          GEM: ${{ needs.check.outputs.gem }}
+          TAG: ${{ needs.check.outputs.tag }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           set -euo pipefail
           published=$(bash scripts/rubygems-version-published.sh)
           echo "published=$published" >> "$GITHUB_OUTPUT"
           if [ "$published" = true ]; then
-            echo "v$VERSION is already published; skipping this release." >> "$GITHUB_STEP_SUMMARY"
+            echo "$TAG is already published; skipping this release." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: steps.publication.outputs.published == 'false'
         with:
           bundler-cache: true
           ruby-version: "4.0" # keep in the CI matrix
-      - name: Run tests
-        if: steps.publication.outputs.published == 'false'
+      - name: Run RSpec tests
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'rspec-lean'
         run: bundle exec rspec
+      - name: Run Minitest tests
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        run: bundle exec rake test
+      - name: Build minitest-lean
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        run: gem build minitest-lean.gemspec
       - name: Push release tag
         if: steps.publication.outputs.published == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="v$VERSION"
+          tag="$TAG"
           ref="refs/tags/$tag"
 
           status=0
@@ -118,13 +156,20 @@ jobs:
               exit "$status"
               ;;
           esac
-      # Runs `bundle exec rake release`, so the gem needs Bundler's gem tasks
-      # (`require "bundler/gem_tasks"` in the Rakefile). Bundler sees the local
-      # tag and skips its Git push.
+      # Bundler's release task uses the local v<version> tag and skips its Git push.
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
-        if: steps.publication.outputs.published == 'false'
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'rspec-lean'
         with:
           # RubyGems.org account ID, set as a repository variable. Needed only for
           # the first push through a pending trusted publisher; remove it after
           # the first release.
           owner: ${{ vars.RUBYGEMS_OWNER_ID }}
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        with:
+          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
+      - name: Publish minitest-lean
+        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: gem push "minitest-lean-$VERSION.gem"
