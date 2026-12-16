@@ -4,11 +4,18 @@ rspec-lean aims to let you formally verify Ruby methods with [Lean 4](https://le
 
 **Status: early development; no features are usable yet.**
 
+## minitest-lean
+
+minitest-lean aims to let you formally verify Ruby methods with Lean 4 from [Minitest](https://github.com/minitest/minitest).
+It is in early development and has no usable features yet.
+
+For the first release, run **Release** from `main` with `gem: minitest-lean`, then approve the `release` environment.
+
 ## Development
 
 ```sh
 bundle install
-bundle exec rspec
+bundle exec rake
 ```
 
 ## Releasing
