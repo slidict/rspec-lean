@@ -1,0 +1,27 @@
+# frozen_string_literal: true
+
+RSpec.describe RSpecLean::Result do
+  it "supports all five statuses and treats only proved as a pass" do
+    proved = described_class.proved
+    unproved = described_class.unproved
+    counterexample = described_class.counterexample(a: -1, b: 0)
+    unsupported = described_class.unsupported("Float is not supported")
+    error = described_class.error("boom")
+
+    expect(proved).to be_proved
+    expect(proved).to be_passed
+    expect([unproved, counterexample, unsupported, error].none?(&:passed?)).to be(true)
+    expect(counterexample).to be_counterexample
+    expect(counterexample.counterexample).to eq(a: -1, b: 0)
+    expect(unsupported.reason).to eq("Float is not supported")
+    expect(error.message).to eq("boom")
+  end
+
+  it "is immutable and rejects unknown statuses" do
+    result = described_class.counterexample(a: 1)
+
+    expect(result).to be_frozen
+    expect(result.counterexample).to be_frozen
+    expect { described_class.new(status: :unknown) }.to raise_error(ArgumentError)
+  end
+end
