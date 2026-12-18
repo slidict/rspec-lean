@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "rspec/core"
+require "rspec_lean"
 require_relative "lean/version"
-require_relative "../rspec_lean"
 
 module RSpec
   # RSpec adapter for formal verification specifications powered by RSpecLean.
@@ -13,7 +13,8 @@ module RSpec
     module DSL
       def prove(method_name, *metadata, &)
         spec = RSpecLean::Dsl::Specification.build(described_class, method_name, &)
-        it("proves ##{method_name}", *metadata) do
+        options = metadata.last.is_a?(Hash) ? metadata.pop : {}
+        it("proves ##{method_name}", *metadata, options.merge(caller: caller)) do
           RSpecLean::Outcome.evaluate(spec) do |message|
             raise RSpec::Lean.failure_exception_class, message
           end

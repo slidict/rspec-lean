@@ -15,15 +15,25 @@ module RSpecLean
 
     def failure_parts(label, result)
       case result.status
-      when :unproved
-        ["Verification unproved for #{label}", result.message]
+      when :unproved then ["Verification unproved for #{label}", result.message]
       when :counterexample
-        ["Verification failed with counterexample for #{label}", format_counterexample(result.counterexample)]
+        ["Verification failed with counterexample for #{label}", counterexample_detail(result)]
       when :unsupported
-        ["Verification unsupported for #{label}", result.reason]
+        ["Verification unsupported for #{label}", join_details(result.reason, result.message)]
       else
         raise ArgumentError, "cannot format status: #{result.status.inspect}"
       end
+    end
+
+    def counterexample_detail(result)
+      join_details(format_counterexample(result.counterexample), result.message)
+    end
+
+    def join_details(*parts)
+      present_parts = parts.select { |part| present?(part) }
+      return nil if present_parts.empty?
+
+      present_parts.join("; ")
     end
 
     def error_message(label, result)

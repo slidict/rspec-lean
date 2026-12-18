@@ -2,7 +2,7 @@
 
 # Shared verification namespace.
 module RSpecLean
-  # Pure helpers for normalizing and comparing specification data.
+  # Pure helpers for normalizing specification data.
   module SpecificationHelpers
     module_function
 
@@ -33,41 +33,32 @@ module RSpecLean
     def freeze_clauses(clauses)
       Array(clauses).dup.freeze
     end
-
-    def clause_identity(clause)
-      return clause unless clause.is_a?(Proc)
-
-      if defined?(RubyVM::InstructionSequence)
-        iseq = RubyVM::InstructionSequence.of(clause)
-        return iseq if iseq
-      end
-
-      clause.source_location || clause
-    end
   end
 
   # Value-based equality and hashing for immutable specifications.
   module SpecificationComparison
     def ==(other)
-      other.is_a?(Specification) && comparison_key == other.comparison_key
+      other.is_a?(Specification) && comparison_key == other.comparison_key &&
+        returns.equal?(other.returns) &&
+        same_clauses?(preconditions, other.preconditions) &&
+        same_clauses?(postconditions, other.postconditions)
     end
     alias eql? ==
 
     def hash
-      comparison_key.hash
+      [comparison_key, preconditions.map(&:object_id), postconditions.map(&:object_id), returns.object_id].hash
     end
 
     protected
 
     def comparison_key
-      [
-        target,
-        method_name,
-        parameters.to_a,
-        preconditions.map { |clause| SpecificationHelpers.clause_identity(clause) },
-        postconditions.map { |clause| SpecificationHelpers.clause_identity(clause) },
-        SpecificationHelpers.clause_identity(returns)
-      ]
+      [target, method_name, parameters.to_a]
+    end
+
+    private
+
+    def same_clauses?(left, right)
+      left.size == right.size && left.each_index.all? { |index| left[index].equal?(right[index]) }
     end
   end
 

@@ -97,7 +97,7 @@ end
 ## Representative Cases and Expected Outcomes
 
 - **Unconditional proof (`proved`)**: for all integers `a, b`, a method `x(a, b) = a + 1` satisfies `returns { |a, b| a + 1 }` (or `ensures { |r, a| r == a + 1 }`) across all `Integer` inputs and yields `proved`.
-- **Property with a precondition (`proved`)**: `requires { |a, b| b != 0 }` restricts the universal quantification to inputs satisfying the precondition before evaluating `ensures` or `returns`.
+- **Property with a precondition (`proved`)**: for `def add(a, b) = a + b` with `requires { |a, b| b != 0 }` and `ensures { |r, a| r != a }`, excluding `b == 0` makes the postcondition hold and yields `proved` (without the precondition, `b == 0` would produce a `counterexample`).
 - **Specification violation (`counterexample`)**: when a property does not hold (for example claiming `ensures { |r| r > 0 }` for `add` across all integers), the verifier yields `counterexample` with concrete violating inputs such as `{ a: 0, b: 0 }`.
 
 ## Verification Statuses
@@ -114,11 +114,14 @@ Only `proved` is a pass. Unsupported code is always reported as a test failure, 
 
 ## Supported Ruby Subset (Initial)
 
+This subset applies to both target method bodies and specification clauses (`requires`, `ensures`, `returns`).
+
 **Supported:**
 
 - `Integer` (arbitrary precision, mapped to Lean `Int`)
 - Arithmetic operators `+`, `-`, `*` and unary minus (`-x`)
-- Comparisons (`<`, `<=`, `>`, `>=`) and equality (`==`)
+- Comparisons (`<`, `<=`, `>`, `>=`) and equality / inequality (`==`, `!=`)
+- Boolean operators `&&`, `||`, and `!`
 - `if` / `else` conditionals (including ternary `? :`)
 - Local variables
 - Pure instance methods that read no instance variables

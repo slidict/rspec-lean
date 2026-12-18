@@ -21,7 +21,7 @@ RSpec.describe RSpecLean::Specification do
   end
 end
 
-RSpec.describe RSpecLean::Specification, "immutability and equality" do
+RSpec.describe RSpecLean::Specification, "immutability" do
   it "is immutable and freezes internal collections against external mutation" do
     params = { a: Integer, b: Integer }
     pre = [->(a, _b) { a >= 0 }]
@@ -40,12 +40,35 @@ RSpec.describe RSpecLean::Specification, "immutability and equality" do
     expect(spec.preconditions.size).to eq(1)
     expect(spec.postconditions.size).to eq(1)
   end
+end
 
+RSpec.describe RSpecLean::Specification, "equality" do
   it "treats parameter order as significant in equality" do
     first = described_class.new(target: Calculator, method_name: :add, parameters: { a: Integer, b: Integer })
     second = described_class.new(target: Calculator, method_name: :add, parameters: { b: Integer, a: Integer })
 
     expect(first).not_to eq(second)
     expect(first).to eq(first.with(method_name: :add))
+  end
+
+  it "distinguishes clause procs that differ only in a captured local variable" do
+    make_clause = ->(offset) { ->(value) { value + offset } }
+    first = described_class.new(target: Calculator, method_name: :increment,
+                                parameters: { a: Integer }, returns: make_clause.call(1))
+    second = described_class.new(target: Calculator, method_name: :increment,
+                                 parameters: { a: Integer }, returns: make_clause.call(2))
+
+    expect(first).not_to eq(second)
+    expect(first.eql?(second)).to be(false)
+  end
+
+  it "distinguishes a clause from its duplicate in each position" do
+    clause = ->(a) { a }
+    spec = described_class.new(target: Calculator, method_name: :increment, parameters: { a: Integer },
+                               preconditions: [clause], postconditions: [clause], returns: clause)
+
+    expect(spec).not_to eq(spec.with(preconditions: [clause.dup]))
+    expect(spec).not_to eq(spec.with(postconditions: [clause.dup]))
+    expect(spec).not_to eq(spec.with(returns: clause.dup))
   end
 end

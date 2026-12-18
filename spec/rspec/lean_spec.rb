@@ -57,6 +57,26 @@ RSpec.describe RSpec::Lean, "prove adapter" do
   end
 end
 
+RSpec.describe RSpec::Lean, "example metadata location" do
+  it "records the calling spec file and line in example metadata" do
+    expected_line = __LINE__ + 3
+    group = RSpec::Core::Sandbox.sandboxed do
+      RSpec.describe(Calculator) do
+        prove(:add, :proof, category: :math) do
+          forall a: Integer, b: Integer
+          returns { |a, b| a + b }
+        end
+      end
+    end
+    metadata = group.examples.first.metadata
+
+    expect(metadata).to include(proof: true, category: :math)
+    expect(metadata[:file_path]).to end_with("spec/rspec/lean_spec.rb")
+    expect(metadata[:line_number]).to eq(expected_line)
+    expect(metadata[:location]).to end_with("spec/rspec/lean_spec.rb:#{expected_line}")
+  end
+end
+
 RSpec.describe RSpec::Lean, "non-proved failure statuses" do
   around do |example|
     previous = RSpecLean.configuration.verifier
@@ -65,11 +85,13 @@ RSpec.describe RSpec::Lean, "non-proved failure statuses" do
     RSpecLean.configuration.verifier = previous
   end
 
-  it "fails with status name, counterexample inputs, or unsupported reason" do
+  it "fails with status name, counterexample inputs, unsupported reason, and verifier message" do
     [
       [RSpecLean::Result.unproved, ["unproved"]],
-      [RSpecLean::Result.counterexample(a: -1, b: 2), ["counterexample", "a=-1", "b=2"]],
-      [RSpecLean::Result.unsupported("Float is not supported"), ["unsupported", "Float is not supported"]]
+      [RSpecLean::Result.counterexample({ a: -1, b: 2 }, message: "sum negative"),
+       ["counterexample", "a=-1", "b=2", "sum negative"]],
+      [RSpecLean::Result.unsupported("Float is not supported", message: "use Integer"),
+       ["unsupported", "Float is not supported", "use Integer"]]
     ].each do |result, expected_fragments|
       RSpecLean.configuration.verifier = ->(_spec) { result }
       execution = RSpecProofRunner.execute(Calculator, :add) do

@@ -47,7 +47,8 @@ class MinitestLeanTest < Minitest::Test
   end
 
   def test_assert_proof_fails_with_inputs_for_counterexample_status
-    RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.counterexample(a: -5) }
+    result = RSpecLean::Result.counterexample({ a: -5 }, message: "must be non-negative")
+    RSpecLean.configuration.verifier = ->(_spec) { result }
 
     error = assert_raises(Minitest::Assertion) do
       assert_proof(Calculator, :absolute) do
@@ -56,12 +57,12 @@ class MinitestLeanTest < Minitest::Test
       end
     end
 
-    assert_includes error.message, "counterexample"
-    assert_includes error.message, "a=-5"
+    assert_match(/counterexample.*a=-5.*must be non-negative/, error.message)
   end
 
   def test_assert_proof_fails_with_reason_for_unsupported_status
-    RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.unsupported("Float is not supported") }
+    result = RSpecLean::Result.unsupported("Float is not supported", message: "use Integer")
+    RSpecLean.configuration.verifier = ->(_spec) { result }
 
     error = assert_raises(Minitest::Assertion) do
       assert_proof(Calculator, :add) do
@@ -70,8 +71,7 @@ class MinitestLeanTest < Minitest::Test
       end
     end
 
-    assert_includes error.message, "unsupported"
-    assert_includes error.message, "Float is not supported"
+    assert_match(/unsupported.*Float is not supported.*use Integer/, error.message)
   end
 
   def test_assert_proof_raises_verification_error_for_error_status

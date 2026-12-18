@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest"
+require "rspec_lean"
 require_relative "lean/version"
-require_relative "../rspec_lean"
 
 module Minitest
   # Minitest adapter for formal verification specifications powered by RSpecLean.

@@ -14,13 +14,21 @@ class MinitestProofHost
     @assertions = 0
   end
 
+  CLAUSES = {
+    precondition: ->(a, b) { a >= 0 && b >= 0 },
+    non_negative: ->(result) { result >= 0 },
+    exact_sum: ->(result, a, b) { result == a + b },
+    expected_return: ->(a, b) { a + b }
+  }.freeze
+
   def self.shared_dsl_block
+    clauses = CLAUSES
     proc do
       forall a: Integer, b: Integer
-      requires { |a, b| a >= 0 && b >= 0 }
-      ensures { |r| r >= 0 }
-      ensures { |r, a, b| r == a + b }
-      returns { |a, b| a + b }
+      requires(&clauses[:precondition])
+      ensures(&clauses[:non_negative])
+      ensures(&clauses[:exact_sum])
+      returns(&clauses[:expected_return])
     end
   end
 end
@@ -48,5 +56,6 @@ RSpec.describe "RSpec and Minitest specification parity" do
 
     expect(captured.size).to eq(2)
     expect(captured[0]).to eq(captured[1])
+    expect(captured[0].hash).to eq(captured[1].hash)
   end
 end
