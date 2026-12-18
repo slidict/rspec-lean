@@ -4,3 +4,6 @@ AllCops:
   Exclude:
     - "vendor/**/*"
     - ".bundle/**/*"
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require 'minitest/autorun'
-require 'minitest/lean'
+require "minitest/autorun"
+require "minitest/lean"
 
 class MinitestLeanTest < Minitest::Test
   def test_version
