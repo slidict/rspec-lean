@@ -2,14 +2,7 @@
 
 require "minitest/autorun"
 require "minitest/lean"
-
-# Fixture class used by specification and adapter tests.
-class Calculator
-  def add(left, right) = left + right
-  def increment(value) = value + 1
-  def max(left, right) = [left, right].max
-  def absolute(number) = number.negative? ? -number : number
-end
+require_relative "../../spec/support/calculator"
 
 # Tests for the Minitest::Lean adapter and assertion mapping.
 class MinitestLeanTest < Minitest::Test
