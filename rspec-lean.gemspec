@@ -18,13 +18,9 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  # Package only files tracked by git, without development files.
-  gemspec = File.basename(__FILE__)
-  spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
-    ls.readlines("\x0", chomp: true).reject do |f|
-      (f == gemspec) || (f == "minitest-lean.gemspec") ||
-        f.start_with?(*%w[bin/ Gemfile .gitignore .rspec lib/minitest/ spec/ test/ scripts/ .github/])
-    end
-  end
+  # List the packaged files explicitly, like minitest-lean, so development files never
+  # ship and the list does not depend on git being usable where the gem is built.
+  spec.files = Dir["lib/**/*.rb", base: __dir__].reject { |f| f.start_with?("lib/minitest/") } +
+               %w[LICENSE README.md]
   spec.require_paths = ["lib"]
 end

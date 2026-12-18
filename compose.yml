@@ -1,0 +1,17 @@
+services:
+  rspec-lean:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    command: ["sleep", "infinity"]
+    volumes:
+      - .:/app
+      - rspec-lean-bundle:/usr/local/bundle
+    environment:
+      BUNDLE_PATH: /usr/local/bundle
+    tty: true
+    stdin_open: true
+
+volumes:
+  rspec-lean-bundle:

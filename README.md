@@ -18,6 +18,40 @@ bundle install
 bundle exec rake
 ```
 
+## Development environment
+
+Run these commands from the repository root. The container runs Lean and Lake
+directly from the installed toolchain so they do not download a compiler at startup.
+
+- After changing `lean-toolchain` or `Dockerfile.dev`, recreate the container:
+  `wip down` then `wip up -d`, or `docker compose up -d --build`. A running
+  container keeps the old toolchain.
+- Wip names the container after the service, so every checkout of this repository
+  shares it. Run `wip down` before working in another checkout.
+
+### Windows with [Wip](https://github.com/slidict/wip) and Docker Compose
+
+```powershell
+wip up -d
+wip bundle install
+wip rspec
+wip rake test
+wip lean --version
+wip down
+```
+
+### Linux and macOS with Docker Compose
+
+```sh
+docker compose build
+docker compose up -d
+docker compose exec rspec-lean bundle install
+docker compose exec rspec-lean bundle exec rspec
+docker compose exec rspec-lean bundle exec rake test
+docker compose exec rspec-lean lean --version
+docker compose down
+```
+
 ## Releasing
 
 1. Run **Bump Version** from `main` in the Actions tab. `auto` picks the level from commits since the current version's tag. If that tag is missing, release the pending version first or choose a manual level. If the bump branch already exists, use the existing branch.
