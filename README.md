@@ -20,9 +20,14 @@ bundle exec rake
 
 ## Development environment
 
-Run these commands from the repository root. Rebuild the image after changing
-`lean-toolchain`. The container runs Lean and Lake directly from the installed
-toolchain so they do not download a compiler at startup.
+Run these commands from the repository root. The container runs Lean and Lake
+directly from the installed toolchain so they do not download a compiler at startup.
+
+- After changing `lean-toolchain` or `Dockerfile.dev`, recreate the container:
+  `wip down` then `wip up -d`, or `docker compose up -d --build`. A running
+  container keeps the old toolchain.
+- Wip names the container after the service, so every checkout of this repository
+  shares it. Run `wip down` before working in another checkout.
 
 ### Windows with [Wip](https://github.com/slidict/wip) and Docker Compose
 
@@ -40,10 +45,10 @@ wip down
 ```sh
 docker compose build
 docker compose up -d
-docker compose exec dev bundle install
-docker compose exec dev bundle exec rspec
-docker compose exec dev bundle exec rake test
-docker compose exec dev lean --version
+docker compose exec rspec-lean bundle install
+docker compose exec rspec-lean bundle exec rspec
+docker compose exec rspec-lean bundle exec rake test
+docker compose exec rspec-lean lean --version
 docker compose down
 ```
 

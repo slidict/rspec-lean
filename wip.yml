@@ -1,7 +1,7 @@
 version: 1
 mode: compose-native
 compose:
-  service: dev
+  service: rspec-lean
   project: rspec-lean
 commands:
   bundle:
