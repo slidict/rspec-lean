@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# Shared verification namespace.
 module RSpecLean
   # Pure helpers for normalizing and comparing specification data.
   module SpecificationHelpers

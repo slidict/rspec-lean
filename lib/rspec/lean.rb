@@ -11,8 +11,8 @@ module RSpec
 
     # Example-group DSL methods added to RSpec example groups.
     module DSL
-      def prove(method_name, *metadata, &block)
-        spec = RSpecLean::Dsl::Specification.build(described_class, method_name, &block)
+      def prove(method_name, *metadata, &)
+        spec = RSpecLean::Dsl::Specification.build(described_class, method_name, &)
         it("proves ##{method_name}", *metadata) do
           RSpecLean::Outcome.evaluate(spec) do |message|
             raise RSpec::Lean.failure_exception_class, message

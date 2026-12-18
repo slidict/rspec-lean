@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# Shared verification namespace.
 module RSpecLean
   # Factory constructors for RSpecLean::Result.
   module ResultFactories

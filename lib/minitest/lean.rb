@@ -11,8 +11,8 @@ module Minitest
 
     # Assertion helpers mixed into Minitest::Assertions.
     module Assertions
-      def assert_proof(target, method_name, &block)
-        spec = RSpecLean::Dsl::Specification.build(target, method_name, &block)
+      def assert_proof(target, method_name, &)
+        spec = RSpecLean::Dsl::Specification.build(target, method_name, &)
         RSpecLean::Outcome.evaluate(spec) { |message| flunk(message) }
         assert(true)
       end

@@ -7,13 +7,13 @@ module RSpecLean
 
     def evaluate(spec, &on_failure)
       result = RSpecLean.verify(spec)
-      return true if result.proved?
+      return result if result.proved?
 
       message = FailureFormatter.format(spec, result)
       raise VerificationError, message if result.error?
 
       on_failure.call(message)
-      false
+      result
     end
   end
 end
