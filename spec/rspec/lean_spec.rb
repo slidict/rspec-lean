@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
+require "rspec/core/sandbox"
+
+# Fixture class used by specification and adapter tests.
 class Calculator
-  def add(a, b) = a + b
-  def increment(a) = a + 1
-  def max(a, b) = a >= b ? a : b
-  def absolute(a) = a < 0 ? -a : a
+  def add(left, right) = left + right
+  def increment(value) = value + 1
+  def max(left, right) = [left, right].max
+  def absolute(number) = number.negative? ? -number : number
 end
 
 # Runs an isolated RSpec example group using `prove` inside RSpec::Core::Sandbox.
@@ -19,8 +22,8 @@ module RSpecProofRunner
     end
   end
 
-  def execute(target, method_name, &block)
-    run(target, method_name, &block).examples.first.execution_result
+  def execute(target, method_name, &)
+    run(target, method_name, &).examples.first.execution_result
   end
 end
 

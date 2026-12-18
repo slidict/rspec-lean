@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
+# Fixture class used by specification and adapter tests.
 class Calculator
-  def add(a, b) = a + b
-  def increment(a) = a + 1
-  def max(a, b) = a >= b ? a : b
-  def absolute(a) = a < 0 ? -a : a
+  def add(left, right) = left + right
+  def increment(value) = value + 1
+  def max(left, right) = [left, right].max
+  def absolute(number) = number.negative? ? -number : number
 end
 
 RSpec.describe RSpecLean::Specification do

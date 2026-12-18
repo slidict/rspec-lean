@@ -13,7 +13,11 @@ RSpec.describe "RSpecLean isolation" do
       puts RSpecLean::Result::STATUSES.join(",")
     RUBY
 
-    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: root)
+    clean_env = ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH")
+    stdout, stderr, status = Open3.capture3(
+      clean_env, RbConfig.ruby, "-Ilib", "-e", script,
+      unsetenv_others: true, chdir: root
+    )
 
     expect(status.success?).to be(true), "stderr: #{stderr}"
     expect(stdout.strip).to eq("proved,unproved,counterexample,unsupported,error")
