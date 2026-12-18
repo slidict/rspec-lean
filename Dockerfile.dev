@@ -1,0 +1,29 @@
+FROM ruby:4.0-slim-bookworm@sha256:5ac6b9f959a3356af5fc4f6a80a30106d99fd51785633f8a365be73cbe84e199
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV ELAN_HOME=/opt/elan
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) arch=x86_64; sha=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4 ;; \
+        arm64) arch=aarch64; sha=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695 ;; \
+        *) exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-${arch}-unknown-linux-gnu.tar.gz" -o /tmp/elan.tar.gz; \
+    echo "$sha  /tmp/elan.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/elan.tar.gz -C /tmp; \
+    /tmp/elan-init -y --no-modify-path --default-toolchain none; \
+    rm /tmp/elan.tar.gz /tmp/elan-init
+
+WORKDIR /app
+COPY lean-toolchain ./
+# Run the installed binaries directly, bypassing elan's auto-downloading proxies.
+RUN /opt/elan/bin/elan toolchain install "$(cat lean-toolchain)" \
+    && lean_bin="$(/opt/elan/bin/elan which lean)" \
+    && ln -s "$(dirname "$lean_bin")" /opt/lean-bin \
+    && chmod -R a+rX /opt/elan
+
+ENV PATH="/opt/lean-bin:${PATH}"
+RUN lean --version && lake --version

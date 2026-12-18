@@ -1,0 +1,21 @@
+version: 1
+mode: compose-native
+compose:
+  service: dev
+  project: rspec-lean
+commands:
+  bundle:
+    command: bundle
+  rspec:
+    command: bundle exec rspec
+  rake:
+    command: bundle exec rake
+  ruby:
+    command: ruby
+  lean:
+    command: lean
+  lake:
+    command: lake
+  shell:
+    command: bash
+    interactive: true
