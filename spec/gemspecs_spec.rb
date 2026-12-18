@@ -18,7 +18,7 @@ RSpec.describe "Gemspec dependencies" do
     deps = minitest_spec.runtime_dependencies.to_h { |dep| [dep.name, dep.requirement] }
 
     expect(deps.keys).to contain_exactly("prism", "minitest")
-    expect(deps["minitest"]).to eq(Gem::Requirement.new("~> 5.0"))
+    expect(deps["minitest"]).to eq(Gem::Requirement.new(">= 5.0", "< 7"))
     expect(deps["prism"]).to eq(Gem::Requirement.new(">= 0.19", "< 2"))
     expect(deps).not_to have_key("rspec")
     expect(deps).not_to have_key("rspec-core")

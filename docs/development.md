@@ -15,13 +15,13 @@ This document defines the prerequisites, dependency choices, architecture bounda
 
 - **`prism` (`>= 0.19`, `< 2`)** (both `rspec-lean.gemspec` and `minitest-lean.gemspec`): Parses Ruby method source and ASTs cleanly without evaluating target code. The `>= 0.19`, `< 2` range supports Ruby `>= 3.2`: Ruby 3.3 ships `prism` `0.19.0` as a default gem, Ruby 3.4+ ships `1.x`, and Ruby 3.2 can install `prism` from RubyGems, while `< 2` guards against breaking major changes. Adjust the lower bound if later implementation relies on APIs introduced after `0.19`.
 - **`rspec-core` (`~> 3.0`)** (`rspec-lean.gemspec` only): Provides RSpec's runner, configuration, and example lifecycle integration without forcing `rspec-expectations` or `rspec-mocks` as runtime dependencies.
-- **`minitest` (`~> 5.0`)** (`minitest-lean.gemspec` only): Provides Minitest's test base classes and runner integration. Neither gem depends on the other test framework.
+- **`minitest` (`>= 5.0, < 7`)** (`minitest-lean.gemspec` only): Provides Minitest's test base classes and runner integration. Neither gem depends on the other test framework.
 
 ### Development and test dependencies
 
 Test gems live in `Gemfile` under `group :development, :test`. Lint and coverage gems live in the optional `tools` group, so CI and the release job do not install them. Enable it with `bundle config set --local with tools`; the dev container sets `BUNDLE_WITH=tools`.
 
-- **`minitest` (`~> 5.0`)**: Runs the Minitest suite in `test/` via `bundle exec rake test`.
+- **`minitest` (`>= 5.0, < 7`)**: Runs the Minitest suite in `test/` via `bundle exec rake test`.
 - **`rspec` (`~> 3.0`)**: Runs the RSpec suite in `spec/` via `bundle exec rspec`.
 - **`rake` (`~> 13.0`)**: Provides the `spec`, `test`, and `default` tasks in `Rakefile`.
 - **`rubocop` (`~> 1.0`, `tools`)**: Enforces code style and lint rules configured in `.rubocop.yml` (`TargetRubyVersion: 3.2`, `NewCops: enable`).

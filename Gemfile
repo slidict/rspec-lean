@@ -6,7 +6,7 @@ gemspec name: "rspec-lean"
 gemspec name: "minitest-lean"
 
 group :development, :test do
-  gem "minitest", "~> 5.0"
+  gem "minitest", ">= 5.0", "< 7"
   gem "rake", "~> 13.0"
   gem "rspec", "~> 3.0"
 end
