@@ -14,6 +14,7 @@ For the first release, run **Release** from `main` with `gem: minitest-lean`, th
 ## Development
 
 See [Development guide](docs/development.md) for Lean prerequisites, dependencies, architecture, and workflow.
+See [Public API design](docs/design/api.md) for the shared DSL, verification statuses, supported Ruby subset, and trust boundary.
 
 ```sh
 bundle install
