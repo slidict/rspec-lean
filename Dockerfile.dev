@@ -5,6 +5,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ENV ELAN_HOME=/opt/elan
+# Install the optional lint and coverage gems (the Gemfile's tools group).
+ENV BUNDLE_WITH=tools
 RUN set -eu; \
     case "$(dpkg --print-architecture)" in \
         amd64) arch=x86_64; sha=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4 ;; \

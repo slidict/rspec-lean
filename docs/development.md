@@ -19,13 +19,13 @@ This document defines the prerequisites, dependency choices, architecture bounda
 
 ### Development and test dependencies
 
-All development and test gems live in `Gemfile` under `group :development, :test`:
+Test gems live in `Gemfile` under `group :development, :test`. Lint and coverage gems live in the optional `tools` group, so CI and the release job do not install them. Enable it with `bundle config set --local with tools`; the dev container sets `BUNDLE_WITH=tools`.
 
 - **`minitest` (`~> 5.0`)**: Runs the Minitest suite in `test/` via `bundle exec rake test`.
 - **`rspec` (`~> 3.0`)**: Runs the RSpec suite in `spec/` via `bundle exec rspec`.
 - **`rake` (`~> 13.0`)**: Provides the `spec`, `test`, and `default` tasks in `Rakefile`.
-- **`rubocop` (`~> 1.0`)**: Enforces code style and lint rules configured in `.rubocop.yml` (`TargetRubyVersion: 3.2`, `NewCops: enable`).
-- **`simplecov` (`~> 0.22`)**: Measures line coverage in `spec/spec_helper.rb` only when `ENV["COVERAGE"]` is set, keeping default test runs fast.
+- **`rubocop` (`~> 1.0`, `tools`)**: Enforces code style and lint rules configured in `.rubocop.yml` (`TargetRubyVersion: 3.2`, `NewCops: enable`).
+- **`simplecov` (`~> 0.22`, `tools`)**: Measures line coverage in `spec/spec_helper.rb` only when `ENV["COVERAGE"]` is set, keeping default test runs fast.
 
 ### Rejected dependencies and alternatives
 
@@ -51,7 +51,7 @@ Follow Red -> Green -> Refactor for every change:
 
 1. **Red**: Add a failing spec in `spec/` (or a Minitest test in `test/` for `minitest-lean` adapter behavior) describing the expected behavior first.
 2. **Green**: Implement the minimal code needed to pass. Keep Functional Core logic testable in isolation without spawning `lean` or `lake`, and isolate subprocess or filesystem checks in shell integration tests.
-3. **Refactor**: Remove duplication and keep code compliant with RuboCop default cops (`bundle exec rubocop`), `bundle exec rspec`, `bundle exec rake test`, and `gem build` for both gemspecs. Run `COVERAGE=1 bundle exec rspec` when inspecting test coverage.
+3. **Refactor**: Remove duplication and keep code compliant with the cops configured in `.rubocop.yml` (`bundle exec rubocop`), `bundle exec rspec`, `bundle exec rake test`, and `gem build` for both gemspecs. Run `COVERAGE=1 bundle exec rspec` when inspecting test coverage.
 
 ## Distribution boundary and version alignment
 
