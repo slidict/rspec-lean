@@ -1,26 +1,26 @@
 # frozen_string_literal: true
 
-require_relative "lib/minitest/lean/version"
+require_relative 'lib/minitest/lean/version'
 
 Gem::Specification.new do |spec|
-  spec.name = "minitest-lean"
+  spec.name = 'minitest-lean'
   spec.version = Minitest::Lean::VERSION
-  spec.authors = ["slidict"]
+  spec.authors = ['slidict']
 
-  spec.summary = "Aims to bring formal verification of Ruby methods with Lean 4 to Minitest."
-  spec.description = "minitest-lean aims to let you formally verify Ruby methods with Lean 4 from Minitest. " \
-                     "It is in early development and has no usable features yet."
-  spec.homepage = "https://github.com/slidict/rspec-lean"
-  spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.2"
+  spec.summary = 'Aims to bring formal verification of Ruby methods with Lean 4 to Minitest.'
+  spec.description = 'minitest-lean aims to let you formally verify Ruby methods with Lean 4 from Minitest. ' \
+                     'It is in early development and has no usable features yet.'
+  spec.homepage = 'https://github.com/slidict/rspec-lean'
+  spec.license = 'MIT'
+  spec.required_ruby_version = '>= 3.2'
 
-  spec.metadata["homepage_uri"] = spec.homepage
-  spec.metadata["source_code_uri"] = spec.homepage
-  spec.metadata["rubygems_mfa_required"] = "true"
+  spec.metadata['homepage_uri'] = spec.homepage
+  spec.metadata['source_code_uri'] = spec.homepage
+  spec.metadata['rubygems_mfa_required'] = 'true'
 
-  spec.files = Dir["lib/minitest/**/*.rb", base: __dir__] + %w[LICENSE README.md]
-  spec.require_paths = ["lib"]
+  spec.files = Dir['lib/minitest/**/*.rb', base: __dir__] + %w[LICENSE README.md]
+  spec.require_paths = ['lib']
 
-  spec.add_dependency "minitest", "~> 5.0"
-  spec.add_dependency "prism", ">= 0.19", "< 2"
+  spec.add_dependency 'minitest', '~> 5.0'
+  spec.add_dependency 'prism', '>= 0.19', '< 2'
 end
