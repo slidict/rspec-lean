@@ -13,6 +13,8 @@ For the first release, run **Release** from `main` with `gem: minitest-lean`, th
 
 ## Development
 
+See [Development guide](docs/development.md) for Lean prerequisites, dependencies, architecture, and workflow.
+
 ```sh
 bundle install
 bundle exec rake

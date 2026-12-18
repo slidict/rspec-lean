@@ -20,4 +20,7 @@ Gem::Specification.new do |spec|
 
   spec.files = Dir["lib/minitest/**/*.rb", base: __dir__] + %w[LICENSE README.md]
   spec.require_paths = ["lib"]
+
+  spec.add_dependency "minitest", ">= 5.0", "< 7"
+  spec.add_dependency "prism", ">= 0.19", "< 2"
 end
