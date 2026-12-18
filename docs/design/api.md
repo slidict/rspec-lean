@@ -148,6 +148,11 @@ all 16 cases but must never prove. The correct distance there is 1,000,000.
 | `unsupported` | Feature or verifier unavailable | Failure with reason |
 | `error` | Configuration or execution failed | Raise `RSpecLean::VerificationError` |
 
+A missing verifier callable (including an explicit `nil`), a return value other
+than `RSpecLean::Result`, or a `StandardError` from the verifier raises
+`RSpecLean::VerificationError`. The original exception remains available as
+`cause` when the verifier raises.
+
 Failures include the verifier message and use an RSpec expectation failure or
 `Minitest::Assertion`. Only `proved` passes. The default verifier returns
 `unsupported` with “Lean verification is not implemented yet”. This fails the

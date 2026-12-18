@@ -20,6 +20,15 @@ module RSpecProofRunner
   end
 end
 
+RSpec.shared_context "with isolated verifier" do
+  around do |example|
+    previous = RSpecLean.configuration.verifier
+    example.run
+  ensure
+    RSpecLean.configuration.verifier = previous
+  end
+end
+
 RSpec.describe RSpec::Lean do
   it "has a version number and Error subclassing StandardError" do
     expect(RSpec::Lean::VERSION).not_to be_nil
@@ -28,12 +37,7 @@ RSpec.describe RSpec::Lean do
 end
 
 RSpec.describe RSpec::Lean, "prove adapter" do
-  around do |example|
-    previous = RSpecLean.configuration.verifier
-    example.run
-  ensure
-    RSpecLean.configuration.verifier = previous
-  end
+  include_context "with isolated verifier"
 
   it "registers one example with described_class as target and passes when proved" do
     captured = nil
@@ -94,12 +98,7 @@ RSpec.describe RSpec::Lean, "example metadata location" do
 end
 
 RSpec.describe RSpec::Lean, "non-proved failure statuses" do
-  around do |example|
-    previous = RSpecLean.configuration.verifier
-    example.run
-  ensure
-    RSpecLean.configuration.verifier = previous
-  end
+  include_context "with isolated verifier"
 
   it "fails with status name, counterexample inputs, unsupported reason, and verifier message" do
     [
@@ -121,12 +120,7 @@ RSpec.describe RSpec::Lean, "non-proved failure statuses" do
 end
 
 RSpec.describe RSpec::Lean, "error status" do
-  around do |example|
-    previous = RSpecLean.configuration.verifier
-    example.run
-  ensure
-    RSpecLean.configuration.verifier = previous
-  end
+  include_context "with isolated verifier"
 
   it "raises RSpecLean::VerificationError when verifier returns error" do
     RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.error("Lean failed") }
@@ -137,5 +131,22 @@ RSpec.describe RSpec::Lean, "error status" do
     expect(execution.status).to eq(:failed)
     expect(execution.exception).to be_a(RSpecLean::VerificationError)
     expect(execution.exception.message).to include("Lean failed")
+  end
+
+  it "rejects missing and non-callable verifiers" do
+    [nil, Object.new].each do |verifier|
+      RSpecLean.configuration.verifier = verifier
+      result = RSpecProofRunner.execute(Calculator, :increment, a: Integer) { |a| a }
+      expect(result.exception).to be_a(RSpecLean::VerificationError)
+      expect(result.exception.message).to include("respond to call")
+    end
+  end
+
+  it "preserves the verifier exception" do
+    original = ArgumentError.new("bad input")
+    RSpecLean.configuration.verifier = ->(_) { raise original }
+    result = RSpecProofRunner.execute(Calculator, :increment, a: Integer) { |a| a }
+    expect(result.exception).to be_a(RSpecLean::VerificationError)
+    expect(result.exception.cause).to equal(original)
   end
 end

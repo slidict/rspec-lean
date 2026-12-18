@@ -7,6 +7,10 @@ require_relative "lean/version"
 module RSpec
   # RSpec adapter for formal verification specifications powered by RSpecLean.
   module Lean
+    unless VERSION == RSpecLean::VERSION
+      raise RSpecLean::Error, "rspec-lean #{VERSION} requires matching shared code, found #{RSpecLean::VERSION}"
+    end
+
     class Error < RSpecLean::Error; end
 
     # Example-group DSL methods added to RSpec example groups.

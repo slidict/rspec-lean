@@ -60,3 +60,29 @@ RSpec.describe "RSpec and Minitest adapter coexistence" do
     expect(stdout.strip).to eq("1")
   end
 end
+
+RSpec.describe "Adapter version alignment" do
+  it "ships the same version for both adapters and shared code" do
+    require "minitest/lean"
+    expect(RSpec::Lean::VERSION).to eq(RSpecLean::VERSION)
+    expect(Minitest::Lean::VERSION).to eq(RSpecLean::VERSION)
+  end
+
+  %w[rspec minitest].each do |adapter|
+    it "rejects mismatched shared code when loading #{adapter}" do
+      Dir.mktmpdir do |dir|
+        root = File.expand_path("../..", __dir__)
+        libs = AdapterCoexistenceHelper.stage_gems(root, dir)
+        libs.reverse! if adapter == "rspec"
+        file = File.join(libs.first, "rspec_lean/version.rb")
+        File.write(file, File.read(file).sub(RSpecLean::VERSION, "999.0.0"))
+        flags = AdapterCoexistenceHelper.load_path_flags(root, libs)
+        env = ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH")
+        _, error, status = Open3.capture3(env, RbConfig.ruby, *flags, "-r#{adapter}/lean", "-e", "",
+                                          unsetenv_others: true)
+        expect(status).not_to be_success
+        expect(error).to include("RSpecLean::Error", "#{adapter}-lean", "999.0.0")
+      end
+    end
+  end
+end

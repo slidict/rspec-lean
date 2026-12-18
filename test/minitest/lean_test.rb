@@ -86,4 +86,23 @@ class MinitestLeanTest < Minitest::Test
       assert_proof(Calculator, :add) { raise "unexpected execution" }
     end
   end
+
+  def test_invalid_verifiers
+    [nil, Object.new].each do |verifier|
+      RSpecLean.configuration.verifier = verifier
+      error = assert_raises(RSpecLean::VerificationError) do
+        assert_proof(Calculator, :increment, a: Integer) { |a| a }
+      end
+      assert_includes error.message, "respond to call"
+    end
+  end
+
+  def test_verifier_exception_cause
+    original = ArgumentError.new("bad input")
+    RSpecLean.configuration.verifier = ->(_) { raise original }
+    error = assert_raises(RSpecLean::VerificationError) do
+      assert_proof(Calculator, :increment, a: Integer) { |a| a }
+    end
+    assert_same original, error.cause
+  end
 end

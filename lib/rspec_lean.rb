@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "rspec_lean/version"
 require_relative "rspec_lean/errors"
 require_relative "rspec_lean/specification"
 require_relative "rspec_lean/result"
@@ -29,10 +30,21 @@ module RSpecLean
         return Result.unsupported("Only Integer parameters are supported")
       end
 
-      result = configuration.verifier.call(spec)
+      verifier = configuration.verifier
+      raise VerificationError, "configured verifier must respond to call" unless verifier.respond_to?(:call)
+
+      result = call_verifier(verifier, spec)
       raise VerificationError, "verifier must return an RSpecLean::Result" unless result.is_a?(Result)
 
       result
+    end
+
+    private
+
+    def call_verifier(verifier, spec)
+      verifier.call(spec)
+    rescue StandardError => e
+      raise VerificationError, "verifier failed: #{e.message}", cause: e
     end
   end
 end

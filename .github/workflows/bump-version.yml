@@ -109,14 +109,21 @@ jobs:
         run: |
           set -euo pipefail
           current_re=${CURRENT//./\\.}
-          sed -i "s/VERSION = \"${current_re}\"/VERSION = \"${NEXT}\"/" lib/rspec/lean/version.rb
-          sed -i "s/^\( *rspec-lean (\)${current_re})/\1${NEXT})/" Gemfile.lock
-          grep -qF "VERSION = \"${NEXT}\"" lib/rspec/lean/version.rb
-          grep -qxF "    rspec-lean (${NEXT})" Gemfile.lock
-          if grep -F "rspec-lean (${CURRENT})" Gemfile.lock; then
-            echo "::error::Gemfile.lock still contains rspec-lean ${CURRENT}"
-            exit 1
-          fi
+          for file in lib/rspec/lean/version.rb lib/minitest/lean/version.rb lib/rspec_lean/version.rb; do
+            sed -i "s/VERSION = \"${current_re}\"/VERSION = \"${NEXT}\"/" "$file"
+            grep -qF "VERSION = \"${NEXT}\"" "$file"
+          done
+          for gem in rspec-lean minitest-lean; do
+            if [[ "$gem" == minitest-lean ]] && ! grep -qE '^ +minitest-lean [(]' Gemfile.lock; then
+              continue
+            fi
+            sed -i "s/^\( *${gem} (\)${current_re})/\1${NEXT})/" Gemfile.lock
+            grep -qxF "    ${gem} (${NEXT})" Gemfile.lock
+            if grep -F "${gem} (${CURRENT})" Gemfile.lock; then
+              echo "::error::Gemfile.lock still contains ${gem} ${CURRENT}"
+              exit 1
+            fi
+          done
 
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
@@ -156,7 +163,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add lib/rspec/lean/version.rb Gemfile.lock
+          git add lib/rspec/lean/version.rb lib/minitest/lean/version.rb lib/rspec_lean/version.rb Gemfile.lock
           git commit -m "chore: bump version to v${NEXT}"
 
           # Passed on the command line rather than written to .git/config, so the
