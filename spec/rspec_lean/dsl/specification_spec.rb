@@ -1,120 +1,64 @@
 # frozen_string_literal: true
 
+require "rspec/core/sandbox"
+require "minitest/lean"
 require_relative "../../support/calculator"
 
-RSpec.describe RSpecLean::Dsl::Specification, "valid specifications" do
-  it "builds a specification with forall, requires, repeated ensures, and returns" do
-    spec = described_class.build(Calculator, :add) do
-      forall a: Integer, b: Integer
-      requires { |a, _b| a >= 0 }
-      ensures { |r| r >= 0 }
-      ensures { |r, a| r >= a }
-      ensures { |r, a, b| r == a + b }
-      returns { |a, b| a + b }
+# Method shapes outside the positional subset.
+class InvalidTarget
+  def optional(value = 0) = value
+  def keyword(value:) = value
+  def rest(*value) = value
+  def hidden(value) = value
+  private :hidden
+end
+
+# Exercises the same rejection through both public entry points.
+module DeclarationChecks
+  def reject_declaration(target, name, **types, &body)
+    expect do
+      RSpec::Core::Sandbox.sandboxed do
+        RSpec.describe(target) { prove(name, **types, &body) }
+      end
+    end.to raise_error(RSpecLean::SpecificationError)
+    expect do
+      Minitest::Test.new("proof").assert_proof(target, name, **types, &body)
+    end.to raise_error(RSpecLean::SpecificationError)
+  end
+end
+
+RSpec.describe RSpecLean::Dsl::Specification do
+  include DeclarationChecks
+
+  it "rejects invalid targets and methods in both adapters" do
+    reject_declaration(Module.new, :increment, a: Integer) { |a| a }
+    reject_declaration(Calculator, "increment", a: Integer) { |a| a }
+    %i[missing hidden optional keyword rest].each do |name|
+      reject_declaration(InvalidTarget, name, value: Integer) { |value| value }
     end
+  end
 
-    expect(spec.target).to eq(Calculator)
-    expect(spec.method_name).to eq(:add)
-    expect(spec.parameters).to eq(a: Integer, b: Integer)
-    expect(spec.preconditions.size).to eq(1)
-    expect(spec.postconditions.size).to eq(3)
-    expect(spec.returns).not_to be_nil
+  it "checks keyword names, order, count and types" do
+    reject_declaration(Calculator, :increment, x: Integer) { |x| x }
+    reject_declaration(Calculator, :increment, a: :integer) { |a| a }
+    reject_declaration(Calculator, :add, b: Integer, a: Integer) { |b, a| a + b }
+    reject_declaration(Calculator, :add, a: Integer) { |a| a }
+  end
+
+  it "requires a matching positional block" do
+    reject_declaration(Calculator, :increment, a: Integer)
+    reject_declaration(Calculator, :increment, a: Integer) { |x| x }
+    reject_declaration(Calculator, :increment, a: Integer) { |*a| a }
+    reject_declaration(Calculator, :increment, a: Integer) { |a:| a }
+    reject_declaration(Calculator, :add, a: Integer, b: Integer) { |a| a }
+    reject_declaration(Calculator, :add, a: Integer, b: Integer) { |b, a| a + b }
   end
 end
 
-RSpec.describe RSpecLean::Dsl::Specification, "single-clause specifications" do
-  it "builds a specification with ensures alone or returns alone" do
-    ensures_only = described_class.build(Calculator, :absolute) do
-      forall a: Integer
-      ensures { |r| r >= 0 }
-    end
-    returns_only = described_class.build(Calculator, :increment) do
-      forall a: Integer
-      returns { |a| a + 1 }
-    end
-
-    expect(ensures_only.returns).to be_nil
-    expect(ensures_only.postconditions.size).to eq(1)
-    expect(returns_only.postconditions).to be_empty
-    expect(returns_only.returns).not_to be_nil
-  end
-end
-
-RSpec.describe RSpecLean::Dsl::Specification, "forall errors" do
-  it "raises SpecificationError when forall is missing" do
-    expect { described_class.build(Calculator, :add) { returns { |a, b| a + b } } }
-      .to raise_error(RSpecLean::SpecificationError)
-  end
-
-  it "raises SpecificationError when forall is declared twice" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        forall a: Integer, b: Integer
-        returns { |a, b| a + b }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-end
-
-RSpec.describe RSpecLean::Dsl::Specification, "returns and ensures requirement errors" do
-  it "raises SpecificationError when returns is declared twice" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        returns { |a, b| a + b }
-        returns { |a, b| a + b }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-
-  it "raises SpecificationError when neither returns nor ensures is declared" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        requires { |a, b| a != b }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-end
-
-RSpec.describe RSpecLean::Dsl::Specification, "requires and returns arity errors" do
-  it "raises SpecificationError when requires arity does not match parameters" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        requires { |a| a > 0 }
-        returns { |a, b| a + b }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-
-  it "raises SpecificationError when returns arity does not match parameters" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        returns { |a| a + 1 }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-end
-
-RSpec.describe RSpecLean::Dsl::Specification, "ensures arity errors" do
-  it "raises SpecificationError when ensures takes zero arguments" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        ensures { true }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
-  end
-
-  it "raises SpecificationError when ensures takes more than result plus parameters" do
-    expect do
-      described_class.build(Calculator, :add) do
-        forall a: Integer, b: Integer
-        ensures { |r, a, b, extra| r == a + b + extra }
-      end
-    end.to raise_error(RSpecLean::SpecificationError)
+RSpec.describe RSpecLean::Dsl::Specification, "type support" do
+  it "accepts other classes but reports unsupported before delegating" do
+    spec = described_class.build(target: Calculator, method_name: :increment, parameters: { a: String },
+                                 body: ->(a) { a }, syntax: :rspec, location: [__FILE__, __LINE__])
+    expect(RSpecLean.verify(spec).reason).to include("Integer")
   end
 end

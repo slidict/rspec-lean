@@ -25,6 +25,9 @@ module RSpecLean
 
     def verify(spec)
       raise SpecificationError, "expected an RSpecLean::Specification" unless spec.is_a?(Specification)
+      unless spec.parameters.values.all? { |type| type.equal?(Integer) }
+        return Result.unsupported("Only Integer parameters are supported")
+      end
 
       result = configuration.verifier.call(spec)
       raise VerificationError, "verifier must return an RSpecLean::Result" unless result.is_a?(Result)

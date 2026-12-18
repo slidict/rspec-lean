@@ -1,26 +1,36 @@
-# Public API Design
+# Public API design
 
-This document defines the shared specification API, DSL, test-framework adapters, result semantics, initial Ruby subset, and trust boundary for `rspec-lean` and `minitest-lean`.
+A proof declares a property over every value of each input type. This stage checks
+declarations and records source locations. Parsing and Lean verification come later.
 
-## Shared Architecture
+## Shared architecture
 
-The shared engine lives under `RSpecLean` (`lib/rspec_lean.rb`) and has no dependency on RSpec or Minitest:
+Both gems load `rspec_lean` once by feature name. Each adapter builds an immutable
+`RSpecLean::Specification` containing the target class, method symbol, ordered
+parameter types, original block, syntax and declaration location (file and line).
+Equality requires the same block object and matching fields. The block supplies
+identity and source location only. The parser will read its source. The verifier
+never executes the block or samples inputs.
 
-- `RSpecLean::Specification`: immutable `Data.define` describing `target` (a `Class`), `method_name` (`Symbol`), `parameters` (ordered `name => type` mapping), `preconditions`, `postconditions`, and an optional `returns` expectation.
-- `RSpecLean::Dsl::Specification`: evaluates the proof DSL block (`forall`, `requires`, `ensures`, `returns`) and raises `RSpecLean::SpecificationError` at definition time on invalid structure or mismatched block arity.
-- `RSpecLean::Result`: immutable outcome with status (`proved`, `unproved`, `counterexample`, `unsupported`, `error`) and associated `counterexample`, `reason`, or `message`.
-- `RSpecLean.configuration.verifier` and `RSpecLean.verify(spec)`: entry point invoking the configured verifier callable (defaulting to an `error` result until Lean verification is wired).
+`RSpecLean::Outcome` evaluates the declaration through `RSpecLean.verify`.
+A callable set via `RSpecLean.configure { |config| config.verifier = verifier }`
+receives the specification and returns an `RSpecLean::Result`.
 
-## Public API (RSpec and Minitest)
+## Public API for RSpec and Minitest
 
-Both adapters build the exact same `RSpecLean::Specification` from the shared DSL:
+The official forms are `prove :m, arg: Type do |arg|` and
+`assert_proof Class, :m, arg: Type do |arg|`. The target must be a class and
+the method a public instance method with only required positional arguments.
+Keyword names, order and count must match both the method and the block.
+Each type must be a class. The required block accepts positional parameters
+reported as `:opt` or `:req` by Ruby. Invalid declarations raise
+`RSpecLean::SpecificationError` immediately.
 
-- **RSpec** (`require "rspec/lean"`): `prove :method do ... end` inside an example group registers one example whose target is `described_class`.
-- **Minitest** (`require "minitest/lean"`): `assert_proof TargetClass, :method do ... end` inside `Minitest::Assertions` verifies the method directly.
+RSpec uses `described_class` and registers one example named `proves #m` at
+the call site. Positional symbols such as `:focus` are tags. Every keyword
+declares an input. Minitest checks the declaration when the assertion runs.
 
-### Calculator Acceptance Example
-
-Target class:
+### Calculator acceptance example
 
 ```ruby
 class Calculator
@@ -28,120 +38,168 @@ class Calculator
   def increment(a) = a + 1
   def max(a, b) = a >= b ? a : b
   def absolute(a) = a < 0 ? -a : a
+
+  def distance(a, b)
+    if a >= b
+      a - b
+    else
+      b - a
+    end
+  end
 end
 ```
 
-RSpec style:
+### RSpec
 
 ```ruby
 require "rspec/lean"
 
 RSpec.describe Calculator do
-  prove :add do
-    forall a: Integer, b: Integer
-    returns { |a, b| a + b }
+  prove :add, a: Integer, b: Integer do |a, b|
+    expect(subject.add(a, b)).to eq(a + b)
   end
 
-  prove :increment do
-    forall a: Integer
-    ensures { |r, a| r == a + 1 }
+  prove :increment, a: Integer do |a|
+    expect(subject.increment(a)).to eq(a + 1)
   end
 
-  prove :max do
-    forall a: Integer, b: Integer
-    ensures { |r, a, b| r >= a && r >= b }
-    ensures { |r, a, b| r == a || r == b }
+  prove :max, a: Integer, b: Integer do |a, b|
+    result = subject.max(a, b)
+    expect(result).to be >= a
+    expect(result).to be >= b
+    expect(result == a || result == b).to eq(true)
   end
 
-  prove :absolute do
-    forall a: Integer
-    ensures { |r| r >= 0 }
-    ensures { |r, a| r == a || r == -a }
+  prove :absolute, a: Integer do |a|
+    expect(subject.absolute(a)).to eq(a) if a >= 0
+  end
+
+  prove :distance, a: Integer, b: Integer do |a, b|
+    expect(subject.distance(a, b)).to eq((a - b).abs)
   end
 end
 ```
 
-Minitest style:
+### Minitest
 
 ```ruby
 require "minitest/autorun"
 require "minitest/lean"
 
 class CalculatorProofTest < Minitest::Test
-  def test_calculator_proofs
-    assert_proof Calculator, :add do
-      forall a: Integer, b: Integer
-      returns { |a, b| a + b }
+  def test_add
+    assert_proof Calculator, :add, a: Integer, b: Integer do |a, b|
+      assert_equal(a + b, Calculator.new.add(a, b))
     end
+  end
 
-    assert_proof Calculator, :increment do
-      forall a: Integer
-      ensures { |r, a| r == a + 1 }
+  def test_increment
+    assert_proof Calculator, :increment, a: Integer do |a|
+      assert_equal(a + 1, Calculator.new.increment(a))
     end
+  end
 
-    assert_proof Calculator, :max do
-      forall a: Integer, b: Integer
-      ensures { |r, a, b| r >= a && r >= b }
-      ensures { |r, a, b| r == a || r == b }
+  def test_max
+    assert_proof Calculator, :max, a: Integer, b: Integer do |a, b|
+      result = Calculator.new.max(a, b)
+      assert_operator(result, :>=, a)
+      assert_operator(result, :>=, b)
+      assert(result == a || result == b)
     end
+  end
 
-    assert_proof Calculator, :absolute do
-      forall a: Integer
-      ensures { |r| r >= 0 }
-      ensures { |r, a| r == a || r == -a }
+  def test_absolute
+    assert_proof Calculator, :absolute, a: Integer do |a|
+      assert_equal(a, Calculator.new.absolute(a)) if a >= 0
+    end
+  end
+
+  def test_distance
+    assert_proof Calculator, :distance, a: Integer, b: Integer do |a, b|
+      assert_equal((a - b).abs, Calculator.new.distance(a, b))
     end
   end
 end
 ```
 
-## Representative Cases and Expected Outcomes
+## Representative cases and expected outcomes
 
-- **Unconditional proof (`proved`)**: for all integers `a, b`, a method `x(a, b) = a + 1` satisfies `returns { |a, b| a + 1 }` (or `ensures { |r, a| r == a + 1 }`) across all `Integer` inputs and yields `proved`.
-- **Property with a precondition (`proved`)**: for `def add(a, b) = a + b` with `requires { |a, b| b != 0 }` and `ensures { |r, a| r != a }`, excluding `b == 0` makes the postcondition hold and yields `proved` (without the precondition, `b == 0` would produce a `counterexample`).
-- **Specification violation (`counterexample`)**: when a property does not hold (for example claiming `ensures { |r| r > 0 }` for `add` across all integers), the verifier yields `counterexample` with concrete violating inputs such as `{ a: 0, b: 0 }`.
+Each cell gives the expected distance for one pair. These 16 cases cover
+both branches and equality.
 
-## Verification Statuses
+| a / b | -1 | 0 | 1 | 2 |
+| --- | --- | --- | --- | --- |
+| -1 | 0 | 1 | 2 | 3 |
+| 0 | 1 | 0 | 1 | 2 |
+| 1 | 2 | 1 | 0 | 1 |
+| 2 | 3 | 2 | 1 | 0 |
 
-| Status | Guarantee / Meaning | RSpec / Minitest Outcome |
+The single distance expectation covers all integer pairs. Adding
+`return 0 if a == 1_000_000 && b == 0` at the start of `distance` passes
+all 16 cases but must never prove. The correct distance there is 1,000,000.
+
+## Verification statuses
+
+| Result | Meaning | Outcome |
 | --- | --- | --- |
-| `proved` | Property formally proved in Lean 4 for all inputs satisfying preconditions | Pass |
-| `unproved` | Proof could not be completed (for example solver timeout or tactic failure); falsity is not claimed | Failure naming `unproved` |
-| `counterexample` | Concrete input values violate the specification | Failure naming `counterexample` and inputs |
-| `unsupported` | Method or specification uses Ruby features outside the supported subset | Failure naming `unsupported` and reason (never skipped) |
-| `error` | Configuration, toolchain, or execution failure prevented verification | Raises `RSpecLean::VerificationError` |
+| `proved` | Every obligation holds | Pass |
+| `unproved` | Proof incomplete, truth unknown | Failure |
+| `counterexample` | Concrete inputs violate a property | Failure with inputs |
+| `unsupported` | Feature or verifier unavailable | Failure with reason |
+| `error` | Configuration or execution failed | Raise `RSpecLean::VerificationError` |
 
-Only `proved` is a pass. Unsupported code is always reported as a test failure, never a skip.
+Failures include the verifier message and use an RSpec expectation failure or
+`Minitest::Assertion`. Only `proved` passes. The default verifier returns
+`unsupported` with “Lean verification is not implemented yet”. This fails the
+test without skipping it. Non-Integer declarations are accepted but yield
+`unsupported` before calling the verifier.
 
-## Supported Ruby Subset (Initial)
+## Supported Ruby subset
 
-This subset applies to both target method bodies and specification clauses (`requires`, `ensures`, `returns`).
+The following rules govern the planned parser. Expressions are pure and use
+Integer literals, `+`, `-`, `*`, unary `-`, comparisons, `==`, `!=`, `&&`, `||`,
+`!`, local variables and assignment. Only Integer receivers support `abs`.
+Conditional expressions include the ternary form. Preconditions use
+`if`/`elsif`/`else` or modifier `if`. A guarded expectation proves only the
+implication from its branch condition. The absolute example says nothing
+about negative inputs.
 
-**Supported:**
+**Design decision.** A guard satisfied by no input fails verification to
+prevent vacuous success.
 
-- `Integer` (arbitrary precision, mapped to Lean `Int`)
-- Arithmetic operators `+`, `-`, `*` and unary minus (`-x`)
-- Comparisons (`<`, `<=`, `>`, `>=`) and equality / inequality (`==`, `!=`)
-- Boolean operators `&&`, `||`, and `!`
-- `if` / `else` conditionals (including ternary `? :`)
-- Local variables
-- Pure instance methods that read no instance variables
+Each expectation or assertion creates an independent proof obligation.
+All must hold. A block without an expectation or assertion is rejected.
 
-**Unsupported:**
+| RSpec | Minitest | Meaning |
+| --- | --- | --- |
+| `expect(x).to eq(y)` | `assert_equal(y, x)` | Integer equality |
+| `expect(x).to be >= y` | `assert_operator(x, :>=, y)` | Integer x is at least y |
+| `expect(x).to be > y` | `assert_operator(x, :>, y)` | Integer x exceeds y |
+| `expect(x).to be <= y` | `assert_operator(x, :<=, y)` | Integer x is at most y |
+| `expect(x).to be < y` | `assert_operator(x, :<, y)` | Integer x is less than y |
+| `expect(x).to be == y` | `assert_operator(x, :==, y)` | Integer equality |
+| `expect(p).to eq(true)` | `assert(p)` | Boolean expression p is true |
 
-- `Float`, `String`, and other types
-- Dynamic dispatch and metaprogramming: `send`, `public_send`, `method_missing`, `define_method`
-- Exceptions (`raise`), instance variables, and global variables
-- I/O and any other method calls
+The parser rejects all other matchers, matcher blocks, assertions and calls
+beyond the target method and supported Integer operations. Unsupported syntax
+is never ignored or executed.
 
-## Trust Boundary
+## Trust boundary
 
-- The method source as loaded at verification time is what gets verified.
-- Standard `Integer` operators are assumed not to be monkey-patched or redefined (a runtime check will be added later).
-- Generated Lean proofs never use `sorry` or unverified axioms.
-- Verification runs with no network access.
+RSpec `subject` and Minitest `Class.new` are syntactic receivers for a stateless
+instance method. Verification creates no instance. Reject custom subjects,
+`let`, mocks, `setup`, instance variables, dynamic dispatch and initialization
+logic. Monkey-patched core methods and custom input classes are outside scope.
 
-## Staged Expansion Plan
+Proofs concern the loaded method source and rely on faithful translation of
+standard Ruby Integer semantics. Lean must check generated proofs offline
+without `sorry` or unverified axioms. A configured verifier is trusted to
+report its result honestly.
 
-1. **Types**: additional core scalar types beyond `Integer`.
-2. **Control flow**: richer branching, early returns, and bounded iteration.
-3. **Collections**: arrays, hashes, and their pure operations.
+## Staged expansion plan
+
+1. Record declarations, validate signatures and map results in both frameworks.
+2. Parse method and block source, reject unsupported constructs and check core methods.
+3. Translate obligations and guard satisfiability checks to Lean and check proofs.
+4. Extend the same natural syntax to String values, interpolation, `nil` returns
+   and `between?`. All four are outside the initial subset.

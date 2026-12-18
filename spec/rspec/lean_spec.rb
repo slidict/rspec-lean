@@ -7,16 +7,16 @@ require_relative "../support/calculator"
 module RSpecProofRunner
   module_function
 
-  def run(target, method_name, &block)
+  def run(target, method_name, **types, &block)
     RSpec::Core::Sandbox.sandboxed do
-      group = RSpec.describe(target) { prove(method_name, &block) }
+      group = RSpec.describe(target) { prove(method_name, **types, &block) }
       group.run(RSpec::Core::NullReporter)
       group
     end
   end
 
-  def execute(target, method_name, &)
-    run(target, method_name, &).examples.first.execution_result
+  def execute(target, method_name, **types, &)
+    run(target, method_name, **types, &).examples.first.execution_result
   end
 end
 
@@ -41,18 +41,35 @@ RSpec.describe RSpec::Lean, "prove adapter" do
       captured = spec
       RSpecLean::Result.proved
     end
-    group = RSpecProofRunner.run(Calculator, :add) do
-      forall a: Integer, b: Integer
-      returns { |a, b| a + b }
+    group = RSpecProofRunner.run(Calculator, :add, a: Integer, b: Integer) do |a, b|
+      expect(subject.add(a, b)).to eq(a + b)
     end
 
+    expect(captured.location).to eq([__FILE__, group.examples.first.metadata[:line_number]])
+    expect(group.examples.first.description).to eq("proves #add")
     expect(group.examples.size).to eq(1)
     expect([captured.target, captured.method_name]).to eq([Calculator, :add])
     expect(group.examples.first.execution_result.status).to eq(:passed)
   end
+end
+
+RSpec.describe RSpec::Lean, "declaration and defaults" do
+  it "rejects non-symbol metadata" do
+    expect do
+      RSpec::Core::Sandbox.sandboxed do
+        RSpec.describe(Calculator) { prove(:increment, "tag", a: Integer) { |a| a } }
+      end
+    end.to raise_error(RSpecLean::SpecificationError, /metadata/)
+  end
+
+  it "fails by default" do
+    execution = RSpecProofRunner.execute(Calculator, :increment, a: Integer) { |a| a }
+    expect(execution.status).to eq(:failed)
+    expect(execution.exception.message).to include("Lean verification is not implemented yet")
+  end
 
   it "raises SpecificationError at definition time for invalid specifications" do
-    expect { RSpecProofRunner.run(Calculator, :add) { returns { |a, b| a + b } } }
+    expect { RSpecProofRunner.run(Calculator, :add) { raise "unexpected execution" } }
       .to raise_error(RSpecLean::SpecificationError)
   end
 end
@@ -62,15 +79,14 @@ RSpec.describe RSpec::Lean, "example metadata location" do
     expected_line = __LINE__ + 3
     group = RSpec::Core::Sandbox.sandboxed do
       RSpec.describe(Calculator) do
-        prove(:add, :proof, category: :math) do
-          forall a: Integer, b: Integer
-          returns { |a, b| a + b }
+        prove(:add, :proof, a: Integer, b: Integer) do |a, b|
+          expect(subject.add(a, b)).to eq(a + b)
         end
       end
     end
     metadata = group.examples.first.metadata
 
-    expect(metadata).to include(proof: true, category: :math)
+    expect(metadata).to include(proof: true)
     expect(metadata[:file_path]).to end_with("spec/rspec/lean_spec.rb")
     expect(metadata[:line_number]).to eq(expected_line)
     expect(metadata[:location]).to end_with("spec/rspec/lean_spec.rb:#{expected_line}")
@@ -94,9 +110,8 @@ RSpec.describe RSpec::Lean, "non-proved failure statuses" do
        ["unsupported", "Float is not supported", "use Integer"]]
     ].each do |result, expected_fragments|
       RSpecLean.configuration.verifier = ->(_spec) { result }
-      execution = RSpecProofRunner.execute(Calculator, :add) do
-        forall a: Integer, b: Integer
-        returns { |a, b| a + b }
+      execution = RSpecProofRunner.execute(Calculator, :add, a: Integer, b: Integer) do |a, b|
+        expect(subject.add(a, b)).to eq(a + b)
       end
 
       expect(execution.status).to eq(:failed)
@@ -115,9 +130,8 @@ RSpec.describe RSpec::Lean, "error status" do
 
   it "raises RSpecLean::VerificationError when verifier returns error" do
     RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.error("Lean failed") }
-    execution = RSpecProofRunner.execute(Calculator, :add) do
-      forall a: Integer, b: Integer
-      returns { |a, b| a + b }
+    execution = RSpecProofRunner.execute(Calculator, :add, a: Integer, b: Integer) do |a, b|
+      expect(subject.add(a, b)).to eq(a + b)
     end
 
     expect(execution.status).to eq(:failed)

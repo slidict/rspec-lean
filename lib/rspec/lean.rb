@@ -11,13 +11,16 @@ module RSpec
 
     # Example-group DSL methods added to RSpec example groups.
     module DSL
-      def prove(method_name, *metadata, &)
-        spec = RSpecLean::Dsl::Specification.build(described_class, method_name, &)
-        options = metadata.last.is_a?(Hash) ? metadata.pop : {}
-        it("proves ##{method_name}", *metadata, options.merge(caller: caller)) do
-          RSpecLean::Outcome.evaluate(spec) do |message|
-            raise RSpec::Lean.failure_exception_class, message
-          end
+      def prove(method_name, *metadata, **types, &body)
+        raise RSpecLean::SpecificationError, "metadata must be Symbols" unless metadata.all?(Symbol)
+
+        site = caller_locations(1, 1).first
+        spec = RSpecLean::Dsl::Specification.build(
+          target: described_class, method_name:, parameters: types, body:, syntax: :rspec,
+          location: [site.path, site.lineno]
+        )
+        it("proves ##{method_name}", *metadata, caller: caller) do
+          RSpecLean::Outcome.evaluate(spec) { |message| raise RSpec::Lean.failure_exception_class, message }
         end
       end
     end

@@ -14,6 +14,13 @@ class MinitestLeanTest < Minitest::Test
     RSpecLean.configuration.verifier = @previous_verifier
   end
 
+  def test_default_failure
+    error = assert_raises(Minitest::Assertion) do
+      assert_proof(Calculator, :increment, a: Integer) { |a| a }
+    end
+    assert_includes error.message, "Lean verification is not implemented yet"
+  end
+
   def test_version_and_error
     assert_match(/\A\d+\.\d+\.\d+\z/, Minitest::Lean::VERSION)
     assert_operator Minitest::Lean::Error, :<, StandardError
@@ -25,11 +32,10 @@ class MinitestLeanTest < Minitest::Test
       captured = spec
       RSpecLean::Result.proved
     end
-    assert_proof(Calculator, :increment) do
-      forall a: Integer
-      returns { |a| a + 1 }
-    end
+    line = __LINE__ + 1
+    assert_proof(Calculator, :increment, a: Integer) { |a| raise a.to_s }
 
+    assert_equal [__FILE__, line], captured.location
     assert_equal [Calculator, :increment], [captured.target, captured.method_name]
   end
 
@@ -37,10 +43,7 @@ class MinitestLeanTest < Minitest::Test
     RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.unproved }
 
     error = assert_raises(Minitest::Assertion) do
-      assert_proof(Calculator, :max) do
-        forall a: Integer, b: Integer
-        ensures { |r, a, b| r >= a && r >= b }
-      end
+      assert_proof(Calculator, :max, a: Integer, b: Integer) { |a, b| raise (a + b).to_s }
     end
 
     assert_includes error.message, "unproved"
@@ -51,10 +54,7 @@ class MinitestLeanTest < Minitest::Test
     RSpecLean.configuration.verifier = ->(_spec) { result }
 
     error = assert_raises(Minitest::Assertion) do
-      assert_proof(Calculator, :absolute) do
-        forall a: Integer
-        ensures { |r| r >= 0 }
-      end
+      assert_proof(Calculator, :absolute, a: Integer) { |a| raise a.to_s }
     end
 
     assert_match(/counterexample.*a=-5.*must be non-negative/, error.message)
@@ -65,10 +65,7 @@ class MinitestLeanTest < Minitest::Test
     RSpecLean.configuration.verifier = ->(_spec) { result }
 
     error = assert_raises(Minitest::Assertion) do
-      assert_proof(Calculator, :add) do
-        forall a: Integer, b: Integer
-        returns { |a, b| a + b }
-      end
+      assert_proof(Calculator, :add, a: Integer, b: Integer) { |a, b| raise (a + b).to_s }
     end
 
     assert_match(/unsupported.*Float is not supported.*use Integer/, error.message)
@@ -78,10 +75,7 @@ class MinitestLeanTest < Minitest::Test
     RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.error("Lean crashed") }
 
     error = assert_raises(RSpecLean::VerificationError) do
-      assert_proof(Calculator, :add) do
-        forall a: Integer, b: Integer
-        returns { |a, b| a + b }
-      end
+      assert_proof(Calculator, :add, a: Integer, b: Integer) { |a, b| raise (a + b).to_s }
     end
 
     assert_includes error.message, "Lean crashed"
@@ -89,7 +83,7 @@ class MinitestLeanTest < Minitest::Test
 
   def test_assert_proof_raises_specification_error_for_invalid_dsl
     assert_raises(RSpecLean::SpecificationError) do
-      assert_proof(Calculator, :add) { returns { |a, b| a + b } }
+      assert_proof(Calculator, :add) { raise "unexpected execution" }
     end
   end
 end
