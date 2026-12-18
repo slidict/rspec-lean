@@ -20,8 +20,12 @@ RUN set -eu; \
 WORKDIR /app
 COPY lean-toolchain ./
 # Run the installed binaries directly, bypassing elan's auto-downloading proxies.
-RUN /opt/elan/bin/elan toolchain install "$(cat lean-toolchain)" \
-    && lean_bin="$(/opt/elan/bin/elan which lean)" \
+# Strip whitespace (a Windows checkout may add CR) and resolve outside /app so the
+# toolchain file in the working directory is not read again.
+RUN toolchain="$(tr -d '[:space:]' < lean-toolchain)" \
+    && /opt/elan/bin/elan toolchain install "$toolchain" \
+    && /opt/elan/bin/elan default "$toolchain" \
+    && lean_bin="$(cd / && /opt/elan/bin/elan which lean)" \
     && ln -s "$(dirname "$lean_bin")" /opt/lean-bin \
     && chmod -R a+rX /opt/elan
 

@@ -27,7 +27,6 @@ toolchain so they do not download a compiler at startup.
 ### Windows with [Wip](https://github.com/slidict/wip) and Docker Compose
 
 ```powershell
-wip build
 wip up -d
 wip bundle install
 wip rspec
