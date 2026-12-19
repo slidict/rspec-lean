@@ -8,6 +8,11 @@ require_relative "rspec_lean/dsl/specification"
 require_relative "rspec_lean/configuration"
 require_relative "rspec_lean/failure_formatter"
 require_relative "rspec_lean/outcome"
+require_relative "rspec_lean/source/source_reader"
+require_relative "rspec_lean/parser/ruby_parser"
+require_relative "rspec_lean/parser/proof_body"
+require_relative "rspec_lean/parser/specification_parser"
+require_relative "rspec_lean/source/method_resolver"
 
 # Shared formal verification specification model, DSL, and entry point.
 module RSpecLean
