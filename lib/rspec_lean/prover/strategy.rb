@@ -92,12 +92,17 @@ module RSpecLean
         prefix = "∃ #{params}, " unless params.empty?
         <<~LEAN
           theorem reachable#{index} : #{prefix}#{bindings}#{emit(guard)} := by
-            first
-            | (repeat refine ⟨0, ?_⟩); decide
-            | (repeat refine ⟨1, ?_⟩); decide
-            | (repeat refine ⟨-1, ?_⟩); decide
+            #{params.empty? ? 'decide' : witness_tactics(@theorem.parameters.size)}
           #print axioms reachable#{index}
         LEAN
+      end
+
+      def witness_tactics(count)
+        values = [0, 1, -1]
+        uniform = values.map { |value| [value] * count }
+        mixed = values.repeated_permutation(count).lazy.reject { |tuple| uniform.include?(tuple) }.first(27)
+        candidates = (uniform + mixed).map { |tuple| "| refine ⟨#{tuple.reverse.join(', ')}, ?_⟩; decide" }
+        (["first"] + candidates).join("\n  ")
       end
 
       def emit(expr)

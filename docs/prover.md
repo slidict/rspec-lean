@@ -14,22 +14,17 @@ work directory also gets that `lean-toolchain` file, and the child gets
 
 The strategy encodes symbols, translates booleans to propositions and represents
 absolute value by casting `Int.natAbs` to an integer. It uses only
-`try`, `simp only [subject]`, `repeat'`, `split`, `first`, `omega`, `decide`,
-`repeat` and `refine`. Guard existence is checked separately with uniform
-integer witnesses 0, 1 and −1. Other witnesses and nonlinear arithmetic may
-leave valid claims unproved.
+`try`, `simp only [subject]`, `repeat'`, `split`, `first`, `omega`, `decide`
+and `refine`. Guard existence is checked separately with integer witnesses
+drawn from 0, 1 and −1. The strategy tries the three uniform assignments
+and at most 27 mixed assignments.
 
 The runner receives the IR theorem and builds its Lean source through this
 strategy. It does not use the statements over `RSpecLean.Ruby` that
 `RSpecLean::Generator::TheoremGenerator` produces; the verifier generates them
 only to reject a declaration that cannot be expressed.
 
-Known limit: each witness gives every parameter the same value, so the
-witnesses are (0, 0), (1, 1) and (−1, −1) for two parameters. A guard that none
-of them satisfies, such as `if a > b + 1`, fails the reachability check even
-when the claim is true. The result is `not_proved` (reported as unproved),
-never a false `proved`. This follows from the generated source; it has not been
-run with Lean.
+Other witnesses and nonlinear arithmetic may leave valid claims unproved.
 
 Only `proved` passes. Every claim and guard proof needs a successful Lean run
 and an axiom report limited to `propext`, `Classical.choice` and `Quot.sound`.

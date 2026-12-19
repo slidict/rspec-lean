@@ -37,13 +37,22 @@ end
 RSpec.describe RSpecLean::Prover::Strategy, "guard witnesses" do
   include_context "distance"
 
-  it "tries only uniform witnesses for a guard, so a guard like a > b + 1 has none" do
+  it "tries independent witnesses from the same three values" do
     guard = binary(:>, a, binary(:+, b, ir::Literal.new(value: 1)))
     source = described_class.new(theorem.with(obligations: [item.with(guard:)])).source
-    witnesses = source.scan(/refine ⟨(-?\d+), \?_⟩/).flatten
+    witnesses = source.scan(/refine ⟨(-?\d+), (-?\d+), \?_⟩/).map { |pair| pair.map(&:to_i) }
 
-    expect(witnesses).to eq(%w[0 1 -1])
-    expect([0, 1, -1].none? { |value| value > value + 1 }).to be(true)
+    expect(witnesses).to match_array([0, 1, -1].repeated_permutation(2).to_a)
+    expect(witnesses).to include([1, -1])
+  end
+
+  it "caps the search for larger signatures" do
+    extra = (1..8).map { |i| ir::Parameter.new(name: :"extra#{i}", type: :integer) }
+    guard = binary(:>, a, b)
+    source = described_class.new(theorem.with(parameters: params + extra, obligations: [item.with(guard:)])).source
+
+    expect(source.scan("| refine").size).to eq(30)
+    expect(source).to include("⟨1, -1, #{(['0'] * extra.size).join(', ')}, ?_⟩")
   end
 end
 
@@ -154,16 +163,31 @@ RSpec.describe RSpecLean::Prover::Runner, "proof evidence", :lean do
     expect(result.counterexample).to eq({})
   end
 
-  it "checks guard reachability" do
-    guarded = item.with(guard: binary(:>, a, ir::Literal.new(value: 0)))
-    result = described_class.new.run(theorem.with(obligations: [guarded]))
-    expect(result).to be_proved, result.inspect
-  end
-
   it "rejects a real extra assumption" do
     source = "theorem claim0 : False := sorryAx False true\n#print axioms claim0"
     allow(RSpecLean::Prover::Strategy).to receive(:new).and_return(double(source:))
     expect(described_class.new.run(theorem).outcome).to eq(:forbidden)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "guard reachability", :lean do
+  include_context "distance"
+  include LeanToolchain::Helpers
+
+  before { require_lean! }
+
+  it "checks guard reachability" do
+    guarded = item.with(guard: binary(:>, a, b))
+    result = described_class.new.run(theorem.with(obligations: [guarded]))
+    expect(result).to be_proved, result.inspect
+  end
+
+  it "leaves unreachable guards and false guarded claims unproved" do
+    unreachable = item.with(guard: binary(:>, a, a))
+    false_claim = item.with(guard: binary(:>, a, b), claim: binary(:<, a, b))
+    [unreachable, false_claim].each do |obligation|
+      expect(described_class.new.run(theorem.with(obligations: [obligation])).outcome).to eq(:not_proved)
+    end
   end
 end
 
