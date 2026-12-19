@@ -11,7 +11,8 @@
 # Prints key=value lines for $GITHUB_OUTPUT: needed, tag, tag_action (create,
 # keep or none), publish_rspec_lean and publish_minitest_lean. Exits 1 when the
 # tag points at another commit: a tag is never moved, so the original release
-# run must be re-run instead.
+# run must be re-run instead, or, once GitHub no longer allows that re-run, the
+# version bumped with a manual level (the missing gem then skips this version).
 set -euo pipefail
 
 : "${RELEASE_SHA:?}" "${VERSION:?}"
@@ -42,7 +43,7 @@ elif [ "$TAG_COMMIT" = "$RELEASE_SHA" ]; then
   needed=true
   tag_action=keep
 else
-  echo "::error::$tag points to $TAG_COMMIT, not $RELEASE_SHA. Re-run the release run of $TAG_COMMIT instead." >&2
+  echo "::error::$tag points to $TAG_COMMIT, not $RELEASE_SHA. Re-run the release run of $TAG_COMMIT instead. If GitHub no longer allows that re-run, run Bump Version with a manual level; the gem that failed then skips $VERSION." >&2
   exit 1
 fi
 

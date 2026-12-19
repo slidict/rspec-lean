@@ -40,6 +40,9 @@ RSpec.describe "scripts/release-plan.sh with an existing tag" do
     result, err = release_plan(rspec: true, minitest: false, tag: "b" * 40)
     expect(result).to be_nil
     expect(err).to include("v1.2.3 points to #{'b' * 40}, not #{sha}")
+    expect(err).to include("Re-run the release run of #{'b' * 40}",
+                           "If GitHub no longer allows that re-run, run Bump Version with a manual level",
+                           "the gem that failed then skips 1.2.3")
   end
 
   it "refuses a publication state that is not true or false" do
