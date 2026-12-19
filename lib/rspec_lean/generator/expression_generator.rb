@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+require_relative "../ir/theorem"
+
+module RSpecLean
+  module Generator
+    # Local names are positional. A nested let extends only its body's scope.
+    class ExpressionGenerator
+      TYPES = { integer: "Int", boolean: "Bool" }.freeze
+      OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && ||].zip(
+        %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr]
+      ).to_h.freeze
+
+      def self.identifier(target)
+        raw = target.name.to_s.b
+        suffix = raw.match?(/\A[a-zA-Z][a-zA-Z0-9]*\z/) ? raw : "x_#{raw.unpack1('H*')}"
+        "fn_#{suffix}"
+      end
+
+      def self.type_name(type)
+        TYPES.fetch(type) { raise SpecificationError, "unsupported Lean type" }
+      end
+
+      def initialize(parameters = [], target = nil)
+        @target = target
+        @scope = parameters.to_h { |param| [param.name, param.type] }
+        @names = parameters.each_with_index.to_h { |param, i| [param.name, "v#{i}"] }
+      end
+
+      def generate(expression)
+        raise SpecificationError, "expected IR expression" unless expression.is_a?(IR::Expression)
+
+        expression.check_scope(@scope, @target)
+        @next_local = 0
+        render(expression, @names)
+      end
+
+      def bind(binding)
+        value = generate(binding.value)
+        name = "v#{@names.size}"
+        @scope[binding.name] = binding.value.type
+        @names[binding.name] = name
+        "let #{name} := #{value}; "
+      end
+
+      private
+
+      def render(node, names)
+        case node
+        when IR::Literal then "(#{Integer(node.value)} : Int)"
+        when IR::Variable then names.fetch(node.name)
+        when IR::Call then application(node, names)
+        when IR::Let then local(node, names)
+        when IR::Conditional then conditional(node, names)
+        when IR::Unary, IR::Binary then operation(node, names)
+        else raise SpecificationError, "unsupported IR expression"
+        end
+      end
+
+      def operation(node, names)
+        op = OPERATORS.fetch(node.operator) { raise SpecificationError, "unsupported operator" }
+        if node.is_a?(IR::Unary)
+          "(RSpecLean.Ruby.#{op} #{render(node.argument, names)})"
+        else
+          right = render(node.right, names)
+          right = "(fun _ => #{right})" if IR::LOGICAL.include?(node.operator)
+          "(RSpecLean.Ruby.#{op} #{render(node.left, names)} #{right})"
+        end
+      end
+
+      def application(node, names)
+        args = node.arguments.map { |arg| render(arg, names) }
+        "(#{[self.class.identifier(@target), *args].join(' ')})"
+      end
+
+      def local(node, names)
+        name = "l#{@next_local}"
+        @next_local += 1
+        body = render(node.body, names.merge(node.name => name))
+        "(RSpecLean.Ruby.binding #{render(node.value, names)} (fun #{name} => #{body}))"
+      end
+
+      def conditional(node, names)
+        yes = render(node.consequent, names)
+        no = render(node.alternative, names)
+        "(RSpecLean.Ruby.choose #{render(node.condition, names)} (fun _ => #{yes}) (fun _ => #{no}))"
+      end
+    end
+  end
+end

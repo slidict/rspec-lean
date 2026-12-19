@@ -1,3 +1,4 @@
 lean-toolchain text eol=lf
 *.sh text eol=lf
 Dockerfile.dev text eol=lf
+*.lean text eol=lf
