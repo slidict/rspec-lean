@@ -5,37 +5,19 @@ require "rspec_lean"
 require_relative "lean/version"
 
 module RSpec
-  # RSpec adapter for formal verification specifications powered by RSpecLean.
+  # RSpec entry point for formal verification specifications powered by RSpecLean.
   module Lean
     unless VERSION == RSpecLean::VERSION
       raise RSpecLean::Error, "rspec-lean #{VERSION} requires matching shared code, found #{RSpecLean::VERSION}"
     end
 
-    class Error < RSpecLean::Error; end
+    # Load the adapter only after the shared code passed the version check.
+    require "rspec_lean/adapters/rspec"
 
-    # Example-group DSL methods added to RSpec example groups.
-    module DSL
-      def prove(method_name, *metadata, **types, &body)
-        raise RSpecLean::SpecificationError, "metadata must be Symbols" unless metadata.all?(Symbol)
+    Error = RSpecLean::Adapters::RSpec::Error
+    DSL = RSpecLean::Adapters::RSpec::DSL
 
-        site = caller_locations(1, 1).first
-        spec = RSpecLean::Dsl::Specification.build(
-          target: described_class, method_name:, parameters: types, body:, syntax: :rspec,
-          location: [site.path, site.lineno]
-        )
-        it("proves ##{method_name}", *metadata, caller: caller) do
-          RSpecLean::Outcome.evaluate(spec) { |message| raise RSpec::Lean.failure_exception_class, message }
-        end
-      end
-    end
-
-    def self.failure_exception_class
-      if defined?(RSpec::Expectations::ExpectationNotMetError)
-        RSpec::Expectations::ExpectationNotMetError
-      else
-        Error
-      end
-    end
+    def self.failure_exception_class = RSpecLean::Adapters::RSpec.failure_class
   end
 end
 

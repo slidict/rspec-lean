@@ -5,25 +5,17 @@ require "rspec_lean"
 require_relative "lean/version"
 
 module Minitest
-  # Minitest adapter for formal verification specifications powered by RSpecLean.
+  # Minitest entry point for formal verification specifications powered by RSpecLean.
   module Lean
     unless VERSION == RSpecLean::VERSION
       raise RSpecLean::Error, "minitest-lean #{VERSION} requires matching shared code, found #{RSpecLean::VERSION}"
     end
 
-    class Error < RSpecLean::Error; end
+    # Load the adapter only after the shared code passed the version check.
+    require "rspec_lean/adapters/minitest"
 
-    # Assertion helpers mixed into Minitest::Assertions.
-    module Assertions
-      def assert_proof(target, method_name, **types, &body)
-        site = caller_locations(1, 1).first
-        spec = RSpecLean::Dsl::Specification.build(
-          target:, method_name:, parameters: types, body:, syntax: :minitest, location: [site.path, site.lineno]
-        )
-        RSpecLean::Outcome.evaluate(spec) { |message| flunk(message) }
-        assert(true)
-      end
-    end
+    Error = RSpecLean::Adapters::Minitest::Error
+    Assertions = RSpecLean::Adapters::Minitest::Assertions
   end
 end
 
