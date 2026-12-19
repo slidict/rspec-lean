@@ -6,6 +6,9 @@ require "yaml"
 module Workflows
   ROOT = File.expand_path("..", __dir__)
 
+  SAME_STEPS = "release.yml's test job must run the same steps as ci.yml's lean job after the install. " \
+               "Change release.yml in the same change as the ci.yml lean job."
+
   module_function
 
   def load(name) = YAML.load_file(File.join(ROOT, ".github/workflows", name))
@@ -75,7 +78,7 @@ RSpec.describe "release.yml Lean gate" do
     expect(test_job["env"]).to eq(lean["env"])
     expect(test_job["env"]).to include("RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
     expect(test_job["timeout-minutes"]).to eq(lean["timeout-minutes"])
-    expect(steps.drop(steps.index(install) + 1)).to eq(ci_steps.drop(ci_steps.index(ci_install) + 1))
+    expect(steps.drop(steps.index(install) + 1)).to eq(ci_steps.drop(ci_steps.index(ci_install) + 1)), Workflows::SAME_STEPS
   end
 
   it "runs Lean and the tests in a read-only job with no environment, before the release job" do
@@ -111,6 +114,26 @@ RSpec.describe "release.yml Ruby for the release checks" do
   end
 end
 
+RSpec.describe "release.yml blocked releases" do
+  let(:jobs) { Workflows.jobs("release.yml") }
+
+  it "lets the check job report blocked and write only a note, not fail" do
+    expect(jobs.fetch("check").fetch("outputs")).to include("blocked" => "${{ steps.plan.outputs.blocked }}")
+    expect(Workflows.runs(jobs.fetch("check"))).to include('bash scripts/release-check.sh "$GITHUB_SHA"')
+    expect(Workflows.runs(jobs.fetch("check"))).not_to include("--fail-if-blocked")
+  end
+
+  it "fails the release job's recheck when the tag is on another commit" do
+    recheck = jobs.fetch("release").fetch("steps").find { |step| step["name"] == "Recheck what to release" }
+    expect(recheck["run"]).to include('bash scripts/release-check.sh "$GITHUB_SHA" --fail-if-blocked')
+  end
+
+  it "runs the draft job only after the check job, as the notes jobs do" do
+    expect(jobs.fetch("draft")["needs"]).to eq("check")
+    expect(jobs.fetch("check-notes")["needs"]).to include("check", "draft")
+  end
+end
+
 RSpec.describe "release.yml release job" do
   let(:jobs) { Workflows.jobs("release.yml") }
 
@@ -121,7 +144,8 @@ RSpec.describe "release.yml release job" do
     expect(release.fetch("steps").map { |step| step["name"] }).not_to include("Install Lean", "Test both gems")
     expect(release.fetch("steps").filter_map { |step| step.dig("with", "bundler-cache") }).to all(be(false))
     expect(release.fetch("steps").any? { |step| step["uses"]&.start_with?("actions/download-artifact") }).to be(false)
-    expect(release["timeout-minutes"]).to eq(15)
+    # Worst case of the RubyGems.org retries is about 14 minutes (see the comment in release.yml).
+    expect(release["timeout-minutes"]).to be >= 30
     expect(release["permissions"]).to eq("contents" => "write", "id-token" => "write")
   end
 end

@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "rbconfig"
+require "shellwords"
 require "tmpdir"
 
 # Runs the release scripts against a fake curl on PATH, so no request leaves
@@ -35,23 +36,27 @@ module ReleaseScripts
       [ -e "$dir/$gem.$n.$ext" ] && key=$gem.$n
     done
     if [ -e "$dir/$key.fail" ]; then
-      echo "curl: (6) Could not resolve host" >&2
-      exit 6
+      code=$(cat "$dir/$key.fail")
+      echo "curl: (${code:-6}) failed" >&2
+      exit "${code:-6}"
     fi
     cat "$dir/$key.json" > "$out" 2>/dev/null || : > "$out"
     cat "$dir/$key.status"
   SH
 
   GIT_BIN = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "git") }
-               .find { |path| File.executable?(path) }
+               .find { |path| File.file?(path) && File.executable?(path) } ||
+            raise("The release script specs need a git executable on PATH")
 
-  # Lists the refs of git ls-remote in reverse order, so a peeled tag line comes first.
+  # Lists the refs of git ls-remote in reverse order, so a peeled tag line comes
+  # first. A failing ls-remote fails the whole command.
   FAKE_GIT = <<~SH.freeze
-    #!/bin/sh
+    #!/usr/bin/env bash
+    set -o pipefail
     if [ "$1" = ls-remote ]; then
-      #{GIT_BIN} "$@" | awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }'
+      #{Shellwords.escape(GIT_BIN)} "$@" | awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }'
     else
-      exec #{GIT_BIN} "$@"
+      exec #{Shellwords.escape(GIT_BIN)} "$@"
     fi
   SH
 
@@ -70,7 +75,8 @@ module ReleaseScripts
 
   module_function
 
-  # Answers for one gem: a status and a body, or failed: true. A list answers
+  # Answers for one gem: a status and a body, or failed: true (curl exit 6) or
+  # failed: <exit code>. A list answers
   # the first request with its first element, and so on; the last one repeats.
   def fake_rubygems(dir, answers)
     FileUtils.mkdir_p(dir)
@@ -84,7 +90,10 @@ module ReleaseScripts
   end
 
   def write_answer(dir, key, answer)
-    return File.write(File.join(dir, "#{key}.fail"), "") if answer[:failed]
+    if answer[:failed]
+      code = answer[:failed] == true ? "" : answer[:failed].to_s
+      return File.write(File.join(dir, "#{key}.fail"), code)
+    end
 
     File.write(File.join(dir, "#{key}.status"), answer.fetch(:status).to_s)
     File.write(File.join(dir, "#{key}.json"), answer.fetch(:body, ""))
@@ -104,9 +113,14 @@ module ReleaseScripts
 
   def versions(*numbers) = numbers.map { |number| { "number" => number } }.to_json
 
+  # A versions answer where each version carries the SHA-256 RubyGems.org reports.
+  def versions_with_sha(shas)
+    shas.map { |number, sha| { "number" => number, "platform" => "ruby", "sha" => sha } }.to_json
+  end
+
   def run(script, *, env: {}, path: nil, chdir: ROOT)
-    environment = { "RUBYGEMS_RETRY_DELAY" => "0" }.merge(env)
-                                                   .merge("PATH" => [path, ENV.fetch("PATH")].compact.join(File::PATH_SEPARATOR))
+    search_path = [path, ENV.fetch("PATH")].compact.join(File::PATH_SEPARATOR)
+    environment = { "RUBYGEMS_RETRY_DELAY" => "0" }.merge(env).merge("PATH" => search_path)
     Open3.capture3(environment, "bash", File.join(ROOT, "scripts", script), *, chdir:)
   end
 
@@ -187,11 +201,12 @@ class ReleaseRepository
 
   # Answers the fake RubyGems.org with each gem published or not, or with raw answers.
   # With reversed_listing: true, git ls-remote lists its refs in reverse order.
-  def check(rspec: false, minitest: false, answers: nil, reversed_listing: false)
+  def check(rspec: false, minitest: false, answers: nil, reversed_listing: false, **options)
     published = ->(yes) { { status: 200, body: ReleaseScripts.versions(*(yes ? ["1.2.3"] : [])) } }
     answers ||= { "rspec-lean" => published.call(rspec), "minitest-lean" => published.call(minitest) }
     ReleaseScripts.fake_rubygems(fake, answers)
     ReleaseScripts.fake_command(fake, "git", ReleaseScripts::FAKE_GIT) if reversed_listing
-    ReleaseScripts.run("release-check.sh", head, path: fake, chdir: work)
+    args = options.fetch(:args, [])
+    ReleaseScripts.run("release-check.sh", head, *args, path: fake, chdir: work, env: options.fetch(:env, {}))
   end
 end

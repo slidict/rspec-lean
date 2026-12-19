@@ -9,12 +9,15 @@
 #   MINITEST_LEAN_PUBLISHED    true or false
 #
 # Prints key=value lines for $GITHUB_OUTPUT: needed, tag, tag_action (create,
-# keep or none), publish_rspec_lean and publish_minitest_lean. A tag is never
-# moved. When it points at another commit, this run is not the release run of
-# that version: it releases nothing and warns, so an unrelated push to main
-# stays green. The missing gem is published by re-running the original release
-# run or, once GitHub no longer allows that, by bumping the version with a
-# manual level (the missing gem then skips this version).
+# keep or none), publish_rspec_lean, publish_minitest_lean and blocked. A tag
+# is never moved. When it points at another commit while a gem is unpublished,
+# this run is not the release run of that version: it releases nothing, warns
+# and reports blocked=true, so an unrelated push to main stays green. The
+# caller decides whether blocked is fatal (release-check.sh --fail-if-blocked,
+# used by the release job's recheck). The missing gem is published by
+# re-running the original release run or, once GitHub no longer allows that,
+# by bumping the version with a manual level (the missing gem then skips this
+# version).
 set -euo pipefail
 
 : "${RELEASE_SHA:?}" "${VERSION:?}"
@@ -34,6 +37,7 @@ publish() { [ "$1" = true ] && echo false || echo true; }
 publish_rspec_lean=$(publish "$RSPEC_LEAN_PUBLISHED")
 publish_minitest_lean=$(publish "$MINITEST_LEAN_PUBLISHED")
 
+blocked=false
 if [ "$publish_rspec_lean" = false ] && [ "$publish_minitest_lean" = false ]; then
   needed=false
   tag_action=none
@@ -46,6 +50,7 @@ elif [ "$TAG_COMMIT" = "$RELEASE_SHA" ]; then
   tag_action=keep
 else
   echo "::warning::$tag points to $TAG_COMMIT, not $RELEASE_SHA, and a gem is not published. Releasing nothing from this commit. Re-run the release run of $TAG_COMMIT. If GitHub no longer allows that re-run, run Bump Version with a manual level; the gem that failed then skips $VERSION." >&2
+  blocked=true
   needed=false
   tag_action=none
   publish_rspec_lean=false
@@ -53,4 +58,4 @@ else
 fi
 
 printf '%s\n' "needed=$needed" "tag=$tag" "tag_action=$tag_action" \
-  "publish_rspec_lean=$publish_rspec_lean" "publish_minitest_lean=$publish_minitest_lean"
+  "publish_rspec_lean=$publish_rspec_lean" "publish_minitest_lean=$publish_minitest_lean" "blocked=$blocked"

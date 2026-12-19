@@ -95,6 +95,28 @@ RSpec.describe "Publishing notes for a tag" do
   end
 end
 
+RSpec.describe "Notes baseline after a half-published version" do
+  let(:refs) do
+    <<~REFS
+      a refs/tags/v0.0.9
+      b refs/tags/v0.0.10
+      c refs/tags/v0.0.11
+      e refs/tags/v0.1.0
+    REFS
+  end
+
+  it "skips a tag that never got a published release, such as a half-published version" do
+    released = ->(*names) { [names.map { |name| { "tag_name" => name, "draft" => false } }] }
+    expect(previous_tag(refs, "v0.0.11", released.call("v0.0.9"))).to eq("v0.0.9")
+    expect(previous_tag(refs, "v0.1.0", released.call("v0.0.9", "v0.0.10"))).to eq("v0.0.10")
+  end
+
+  it "ignores drafts and falls back to the previous tag when no lower tag has a release" do
+    drafts = [[{ "tag_name" => "v0.0.10", "draft" => true }, { "tag_name" => "v0.1.0", "draft" => false }]]
+    expect(previous_tag(refs, "v0.0.11", drafts)).to eq("v0.0.10")
+  end
+end
+
 RSpec.describe "Release in progress" do
   let(:refs) { "a refs/tags/v0.0.9\nb refs/tags/v0.0.10\n" }
 

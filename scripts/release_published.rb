@@ -28,11 +28,15 @@ def published_versions(pages)
        .map { |release| version(release.fetch("tag_name")) }
 end
 
-# The largest rspec-lean tag below tag, used as the baseline when publishing
-# the notes for tag, so that a rerun for an older version never compares with
-# a newer release.
-def previous_tag(refs, tag)
-  release_tags(refs).keys.select { |name| version(name) < version(tag) }.max_by { |name| version(name) }
+# The baseline when publishing the notes for tag: the largest tag below it
+# that has a published release, so that a rerun for an older version never
+# compares with a newer release, and a tag whose release never happened (a
+# half-published version) is skipped. Without any such release, as before the
+# first GitHub Release, the largest tag below it.
+def previous_tag(refs, tag, pages = [])
+  below = release_tags(refs).keys.select { |name| version(name) < version(tag) }
+  released = below.select { |name| release_published?(pages, name) }
+  (released.empty? ? below : released).max_by { |name| version(name) }
 end
 
 # Whether tag is the newest rspec-lean tag, so its release may become Latest.
@@ -72,7 +76,7 @@ if $PROGRAM_NAME == __FILE__
     tag = ENV.fetch("TAG", nil)
     if tag
       puts "published=#{release_published?(pages, tag)}"
-      puts "from=#{previous_tag(refs, tag)}"
+      puts "from=#{previous_tag(refs, tag, pages)}"
       puts "latest=#{latest_tag?(refs, tag)}"
     else
       puts "in_progress=#{release_in_progress?(pages, refs)}"

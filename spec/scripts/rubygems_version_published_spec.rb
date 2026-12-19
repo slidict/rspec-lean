@@ -91,3 +91,68 @@ RSpec.describe "scripts/rubygems-version-published.sh retries" do
     expect(check_with({ failed: true }, env: { "RUBYGEMS_ATTEMPTS" => "5" }).last).to eq(5)
   end
 end
+
+module ShaCheck
+  def sha_check(answer)
+    Dir.mktmpdir do |dir|
+      ReleaseScripts.fake_rubygems(dir, "rspec-lean" => answer)
+      ReleaseScripts.run("rubygems-version-published.sh", "rspec-lean", "1.2.3", "--sha", path: dir)
+    end
+  end
+end
+
+RSpec.describe "scripts/rubygems-version-published.sh --sha" do
+  include ReleaseScriptHelpers
+  include ShaCheck
+
+  let(:sha) { "a" * 64 }
+
+  it "prints the checksum RubyGems.org reports for the version" do
+    body = ReleaseScripts.versions_with_sha("1.2.2" => "b" * 64, "1.2.3" => sha)
+    out, _, status = sha_check({ status: 200, body: })
+    expect([out, status.success?]).to eq(["#{sha}\n", true])
+  end
+
+  it "prints false when the version is not listed, or the gem was never published" do
+    expect(sha_check({ status: 200, body: ReleaseScripts.versions_with_sha("1.2.2" => sha) }).first).to eq("false\n")
+    expect(sha_check({ status: 404 }).first).to eq("false\n")
+  end
+end
+
+RSpec.describe "scripts/rubygems-version-published.sh --sha entries" do
+  include ReleaseScriptHelpers
+  include ShaCheck
+
+  let(:sha) { "a" * 64 }
+
+  it "reads the ruby-platform entry among platform gems" do
+    body = [{ "number" => "1.2.3", "platform" => "java", "sha" => "c" * 64 },
+            { "number" => "1.2.3", "platform" => "ruby", "sha" => sha }].to_json
+    expect(sha_check({ status: 200, body: }).first).to eq("#{sha}\n")
+  end
+
+  it "fails rather than assume when the entry has no usable checksum" do
+    [ReleaseScripts.versions("1.2.3"), [{ "number" => "1.2.3", "sha" => "short" }].to_json].each do |body|
+      out, err, status = sha_check({ status: 200, body: })
+      expect([out, status.success?]).to eq(["", false])
+      expect(err).to include("reports no SHA-256")
+    end
+  end
+end
+
+RSpec.describe "scripts/rubygems-version-published.sh with a broken curl" do
+  include RetryHelpers
+
+  it "fails at once and says curl failed, without retrying" do
+    _, err, status, requests = check_with({ failed: 127 })
+    expect([status.success?, requests]).to eq([false, 1])
+    expect(err).to include("curl failed with exit code 127")
+    expect(err).not_to include("Could not reach")
+  end
+
+  it "still retries a network failure of curl" do
+    _, err, _, requests = check_with({ failed: 28 })
+    expect(requests).to eq(3)
+    expect(err).to include("Could not reach RubyGems.org")
+  end
+end

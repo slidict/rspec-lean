@@ -2,14 +2,18 @@ name: Release
 
 # Releases rspec-lean and minitest-lean at the version in
 # lib/rspec_lean/version.rb when RubyGems.org does not list it for either gem.
-# The test job installs the pinned Lean and runs both full suites with Lean,
-# with read-only permissions and no environment. Only after it passes does the
-# release job, from its own fresh checkout of the same commit and with no Lean
-# or test code, build both gems and publish them. Both gems share one tag,
-# v<version>, on the release commit. The workflow pushes the tag before
-# publishing, then publishes each unpublished gem, so a re-run after a partial
-# success publishes only what is missing. A push to main whose tag is on another
-# commit releases nothing and warns.
+# The test job installs the pinned Lean and runs what ci.yml's lean job runs
+# (lake build --wfail, both full suites and both proof examples), with
+# read-only permissions and no environment. Only after it passes, and the
+# `release` environment is approved, does the release job, from its own fresh
+# checkout of the same commit and with no Lean or test code, recheck, build
+# both gems and publish them. Both gems share one tag, v<version>, on the
+# release commit. The workflow pushes the tag before publishing, then
+# publishes each unpublished gem, so a re-run after a partial success
+# publishes only what is missing.
+# While a gem is unpublished and the tag is on another commit, a push to main
+# releases nothing and leaves a warning and a summary note (blocked). The
+# release job's recheck fails in that case instead.
 # After a release, or when the tag is already on this commit, the draft release
 # notes are published for that tag. They cover both gems.
 # RubyGems.org trusts this file name and the `release` environment for both
@@ -30,6 +34,7 @@ jobs:
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
       tag: ${{ steps.plan.outputs.tag }}
+      blocked: ${{ steps.plan.outputs.blocked }}
     steps:
       - name: Allow only main
         run: |
@@ -114,7 +119,13 @@ jobs:
   release:
     needs: [check, test]
     if: needs.check.outputs.needed == 'true'
-    timeout-minutes: 15
+    # Worst case of the RubyGems.org retries, at 3 attempts of 30 seconds and
+    # 5 seconds apart: one listing takes 3*30 + 2*5 = 100 s. The recheck lists
+    # two gems (200 s). A failed push then looks up its gem up to 3 times, each
+    # 5 s of waiting plus a listing: 3*(5 + 100) = 315 s per gem, 630 s for
+    # both. Together 830 s (about 14 minutes) before checkout, build, tag and
+    # the pushes themselves, so 30 minutes.
+    timeout-minutes: 30
     concurrency:
       group: release-${{ needs.check.outputs.tag }}
       cancel-in-progress: false
@@ -137,11 +148,12 @@ jobs:
           bundler-cache: false
           ruby-version: "4.0" # keep in the CI matrix
       # Decide again after the approval: an earlier run may have published since.
+      # This is the release run: if the tag is on another commit now, fail.
       - name: Recheck what to release
         id: plan
         run: |
           set -euo pipefail
-          plan=$(bash scripts/release-check.sh "$GITHUB_SHA")
+          plan=$(bash scripts/release-check.sh "$GITHUB_SHA" --fail-if-blocked)
           echo "$plan" >> "$GITHUB_OUTPUT"
           echo "$plan"
       - name: Build both gems
@@ -207,7 +219,10 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
         run: bash scripts/push-gem.sh minitest-lean "$VERSION"
 
+  # Needs check, so a failed check (a setup-ruby outage, say) skips the draft
+  # as it skips the notes jobs. Re-running the failed jobs then runs them all.
   draft:
+    needs: check
     if: github.event_name == 'push'
     concurrency:
       group: rspec-lean-release-notes
