@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rspec_lean/prover/runner"
+require_relative "../support/lean_toolchain"
 
 RSpec.shared_context "distance" do
   let(:ir) { RSpecLean::IR }
@@ -72,9 +73,10 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "with Lean" do
   include_context "distance"
 
-  before do
-    skip "lean is not on PATH" unless ENV.fetch("PATH").split(":").any? { |dir| File.executable?("#{dir}/lean") }
-  end
+  include LeanToolchain::Helpers
+
+  # Skips without Lean, and fails instead when RSPEC_LEAN_REQUIRE_LEAN=1.
+  before { require_lean! }
 
   it "proves symmetry" do
     result = described_class.new.run(theorem)
@@ -105,9 +107,10 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "proof evidence" do
   include_context "distance"
 
-  before do
-    skip "lean is not on PATH" unless ENV.fetch("PATH").split(":").any? { |dir| File.executable?("#{dir}/lean") }
-  end
+  include LeanToolchain::Helpers
+
+  # Skips without Lean, and fails instead when RSPEC_LEAN_REQUIRE_LEAN=1.
+  before { require_lean! }
 
   it "checks a concrete closed comparison" do
     bad = binary(:==, ir::Literal.new(value: 1), ir::Literal.new(value: 2))
