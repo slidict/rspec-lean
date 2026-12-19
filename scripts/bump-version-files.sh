@@ -3,6 +3,8 @@
 # Moves both gems from <current> to <next>: the single version source
 # lib/rspec_lean/version.rb and every lockfile entry for the two local gems.
 # Run from the repository root. Fails if anything still names <current>.
+# Tolerates CRLF line endings (a Windows checkout with core.autocrlf) and keeps
+# each file's line endings as they are.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -29,7 +31,7 @@ fi
 # CHECKSUMS. CI and the release install with a frozen lockfile.
 for gem in rspec-lean minitest-lean; do
   sed -i "s/^\( *${gem} (\)${current_re})/\1${next})/" Gemfile.lock
-  if ! grep -qxF "    ${gem} (${next})" Gemfile.lock; then
+  if ! tr -d '\r' < Gemfile.lock | grep -qxF "    ${gem} (${next})"; then
     echo "::error::Gemfile.lock has no ${gem} (${next}) entry" >&2
     exit 1
   fi

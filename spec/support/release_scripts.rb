@@ -83,6 +83,9 @@ module ReleaseScriptHelpers
 
   def publishing(result) = result.values_at("needed", "tag_action", "publish_rspec_lean", "publish_minitest_lean")
 
+  # Each local gem's lockfile entries, with or without a trailing \r (a CRLF checkout).
+  def lockfile_entries(lock) = lock.scan(/^ +(rspec-lean|minitest-lean) \(([^)]+)\)\r?$/).uniq
+
   # A copy of the files the bump changes, plus the adapters that read the version.
   def stage_bump(dir)
     %w[lib/rspec_lean/version.rb lib/rspec/lean/version.rb lib/minitest/lean/version.rb Gemfile.lock].each do |file|

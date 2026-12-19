@@ -2,3 +2,6 @@ lean-toolchain text eol=lf
 *.sh text eol=lf
 Dockerfile.dev text eol=lf
 *.lean text eol=lf
+# Files scripts/bump-version-files.sh edits: keep LF on every checkout.
+Gemfile.lock text eol=lf
+lib/rspec_lean/version.rb text eol=lf
