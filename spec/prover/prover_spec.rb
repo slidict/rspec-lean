@@ -46,13 +46,16 @@ RSpec.describe RSpecLean::Prover::Strategy, "guard witnesses" do
     expect(witnesses).to include([1, -1])
   end
 
-  it "caps the search for larger signatures" do
+  it "varies every parameter in mixed tuples and caps the search for larger signatures" do
     extra = (1..8).map { |i| ir::Parameter.new(name: :"extra#{i}", type: :integer) }
     guard = binary(:>, a, b)
     source = described_class.new(theorem.with(parameters: params + extra, obligations: [item.with(guard:)])).source
+    witnesses = source.scan(/refine ⟨(.+), \?_⟩/).flatten.map { |tuple| tuple.split(", ") }
+    mixed = witnesses.reject { |tuple| tuple.uniq.one? }
 
-    expect(source.scan("| refine").size).to eq(30)
-    expect(source).to include("⟨1, -1, #{(['0'] * extra.size).join(', ')}, ?_⟩")
+    expect(witnesses.size).to be <= 30
+    expect(mixed).not_to be_empty
+    expect(mixed.transpose.map(&:uniq)).to all(contain_exactly("0", "1", "-1"))
   end
 end
 
@@ -179,6 +182,15 @@ RSpec.describe RSpecLean::Prover::Runner, "guard reachability", :lean do
   it "checks guard reachability" do
     guarded = item.with(guard: binary(:>, a, b))
     result = described_class.new.run(theorem.with(obligations: [guarded]))
+    expect(result).to be_proved, result.inspect
+  end
+
+  it "proves a guard that needs different values for two late parameters" do
+    extra = %i[c d e].map { |name| ir::Parameter.new(name:, type: :integer) }
+    d, e = extra.last(2).map { |param| ir::Variable.new(name: param.name, type: param.type) }
+    guarded = item.with(guard: binary(:>, d, e))
+    result = described_class.new.run(theorem.with(parameters: params + extra, obligations: [guarded]))
+
     expect(result).to be_proved, result.inspect
   end
 

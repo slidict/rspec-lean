@@ -16,8 +16,10 @@ The strategy encodes symbols, translates booleans to propositions and represents
 absolute value by casting `Int.natAbs` to an integer. It uses only
 `try`, `simp only [subject]`, `repeat'`, `split`, `first`, `omega`, `decide`
 and `refine`. Guard existence is checked separately with integer witnesses
-drawn from 0, 1 and −1. The strategy tries the three uniform assignments
-and at most 27 mixed assignments.
+drawn from 0, 1 and −1. The strategy tries every combination for up to
+three parameters. For longer signatures it tries the three uniform
+assignments and up to 24 mixed assignments that vary values at every
+parameter position. The mixed search covers only some combinations.
 
 The runner receives the IR theorem and builds its Lean source through this
 strategy. It does not use the statements over `RSpecLean.Ruby` that
