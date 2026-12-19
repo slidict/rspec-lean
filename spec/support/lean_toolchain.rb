@@ -44,10 +44,18 @@ module LeanToolchain
 
   # Raised when a command runs past its timeout. The message carries its stderr.
   class TimeoutError < StandardError
-    def initialize(command, timeout, stderr)
+    def initialize(command = nil, timeout = nil, stderr = "", default_timeout: false)
+      message = command.is_a?(Array) ? timeout_message(command, timeout, stderr, default_timeout) : command
+      super(message)
+    end
+
+    private
+
+    def timeout_message(command, timeout, stderr, default_timeout)
       args = command.first.is_a?(Hash) ? command.drop(1) : command
-      limit = timeout ? "#{timeout}s" : "#{TIMEOUT}s (RSPEC_LEAN_TIMEOUT)"
-      super("#{args.join(' ')} timed out after #{limit}\n#{stderr}")
+      limit = " after #{timeout}s" if timeout
+      setting = " (RSPEC_LEAN_TIMEOUT)" if default_timeout
+      "#{args.join(' ')} timed out#{limit}#{setting}\n#{stderr}"
     end
   end
 
@@ -114,7 +122,7 @@ module LeanToolchain
 
     kill(wait.pid)
     wait.join
-    raise TimeoutError.new(command, timeout, errors.value)
+    raise TimeoutError.new(command, timeout || TIMEOUT, errors.value, default_timeout: timeout.nil?)
   end
 
   def write_input(stdin, input)
