@@ -62,6 +62,22 @@ RSpec.describe "release.yml publishing" do
   end
 end
 
+RSpec.describe "release.yml Lean gate" do
+  let(:steps) { Workflows.jobs("release.yml").fetch("release").fetch("steps") }
+
+  it "installs the pinned Lean and tests both gems with Lean required before building and publishing" do
+    install = steps.find { |step| step["name"] == "Install Lean" }
+    test = steps.find { |step| step["name"] == "Test both gems" }
+    lean = Workflows.jobs("ci.yml").fetch("lean").fetch("steps").find { |step| step["name"] == "Install Lean" }
+    expect(install.slice("env", "run")).to eq(lean.slice("env", "run"))
+    expect([install["if"], test["if"]]).to all(eq("steps.plan.outputs.needed == 'true'"))
+    expect(test["env"]).to eq("RSPEC_LEAN_REQUIRE_LEAN" => "1")
+    expect(test["run"]).to include("lake build", "bundle exec rspec", "bundle exec rake test")
+    expect(steps.index(install)).to be < steps.index(test)
+    expect(steps.index(test)).to be < steps.index { |step| step["name"] == "Build both gems" }
+  end
+end
+
 RSpec.describe "bump-version.yml" do
   it "bumps the single version source, then tests and builds both gems before opening the pull request" do
     script = Workflows.runs(Workflows.jobs("bump-version.yml").fetch("bump-version"))

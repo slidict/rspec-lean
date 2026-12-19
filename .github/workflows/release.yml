@@ -75,10 +75,33 @@ jobs:
         with:
           bundler-cache: true
           ruby-version: "4.0" # keep in the CI matrix
+      # Same steps as ci.yml's lean job: elan v4.5.0 checked against its SHA-256,
+      # no default toolchain, then the toolchain pinned in lean-toolchain.
+      - name: Install Lean
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          ELAN_HOME: ${{ runner.temp }}/elan
+        run: |
+          set -eu
+          curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          toolchain="$(tr -d '[:space:]' < lean-toolchain)"
+          "$ELAN_HOME/bin/elan" toolchain install "$toolchain"
+          "$ELAN_HOME/bin/elan" default "$toolchain"
+          lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
+          dirname "$lean_bin" >> "$GITHUB_PATH"
+      # The full suites with Lean: a missing Lean fails instead of skipping.
       - name: Test both gems
         if: steps.plan.outputs.needed == 'true'
+        env:
+          RSPEC_LEAN_REQUIRE_LEAN: "1"
         run: |
           set -euo pipefail
+          lean --version
+          lake build
           bundle exec rspec
           bundle exec rake test
       - name: Build both gems
