@@ -155,4 +155,10 @@ RSpec.describe "scripts/rubygems-version-published.sh with a broken curl" do
     expect(requests).to eq(3)
     expect(err).to include("Could not reach RubyGems.org")
   end
+
+  it "reports other client errors as unreadable without retrying" do
+    out, err, status, requests = check_with({ status: 403 })
+    expect([out, status.success?, requests]).to eq(["", false, 1])
+    expect(err).to include("HTTP 403")
+  end
 end

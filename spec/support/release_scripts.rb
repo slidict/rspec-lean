@@ -19,10 +19,12 @@ module ReleaseScripts
     #!/bin/sh
     out=""
     url=""
+    fail_http=false
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --output) out=$2; shift ;;
-        --write-out | --max-time) shift ;;
+        --write-out | --connect-timeout | --max-time) shift ;;
+        --fail) fail_http=true ;;
         https://*) url=$1 ;;
       esac
       shift
@@ -41,7 +43,11 @@ module ReleaseScripts
       exit "${code:-6}"
     fi
     cat "$dir/$key.json" > "$out" 2>/dev/null || : > "$out"
-    cat "$dir/$key.status"
+    status=$(cat "$dir/$key.status")
+    printf '%s' "$status"
+    if [ "$fail_http" = true ] && [ "$status" -ge 400 ]; then
+      exit 22
+    fi
   SH
 
   GIT_BIN = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "git") }
