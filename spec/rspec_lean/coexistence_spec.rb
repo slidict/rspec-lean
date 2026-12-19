@@ -22,6 +22,8 @@ module AdapterCoexistenceHelper
     FileUtils.mkdir_p(dest_lib)
     FileUtils.cp(File.join(root, "lib/rspec_lean.rb"), dest_lib)
     FileUtils.cp_r(File.join(root, "lib/rspec_lean"), dest_lib)
+    # Both gems ship the pinned toolchain next to lib, where the prover reads it.
+    FileUtils.cp(File.join(root, "lean-toolchain"), File.dirname(dest_lib))
   end
 
   def load_path_flags(root, extra_libs)

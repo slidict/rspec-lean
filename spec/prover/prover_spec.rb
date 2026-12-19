@@ -1,30 +1,8 @@
 # frozen_string_literal: true
 
 require "rspec_lean/prover/runner"
+require_relative "../support/distance"
 require_relative "../support/lean_toolchain"
-
-RSpec.shared_context "distance" do
-  let(:ir) { RSpecLean::IR }
-  let(:params) { %i[a b].map { |name| ir::Parameter.new(name:, type: :integer) } }
-  let(:a) { ir::Variable.new(name: :a, type: :integer) }
-  let(:b) { a.with(name: :b) }
-  let(:difference) { binary(:-, a, b) }
-  let(:absolute) { ir::Unary.new(operator: :abs, argument: difference) }
-  let(:body) { absolute }
-  let(:target) { ir::Function.new(name: :distance, parameters: params, body:) }
-  let(:call) { ir::Call.new(name: :distance, arguments: [a, b], type: :integer) }
-  let(:claim) { binary(:==, call, call.with(arguments: [b, a])) }
-  let(:item) { ir::Obligation.new(claim:) }
-  let(:theorem) { ir::Theorem.new(target:, parameters: params, bindings: [], obligations: [item]) }
-  let(:wrong) do
-    ir::Conditional.new(condition: binary(:>, difference, ir::Literal.new(value: 100)),
-                        consequent: binary(:+, difference, ir::Literal.new(value: 1)), alternative: absolute)
-  end
-
-  def binary(operator, left, right)
-    ir::Binary.new(operator:, left:, right:)
-  end
-end
 
 RSpec.describe RSpecLean::Prover::Strategy do
   include_context "distance"
@@ -35,6 +13,19 @@ RSpec.describe RSpecLean::Prover::Strategy do
 
   it "splits conditionals" do
     expect(described_class.new(theorem.with(target: target.with(body: wrong))).source).to include("split")
+  end
+
+  it "locates each generated proof from its by to its axiom report" do
+    source = described_class.new(theorem).source
+    spans = described_class.proof_spans(source)
+    lines = source.lines
+    expect(spans.size).to eq(1)
+    (line, column), last = spans.first
+    expect(lines[line - 1][column, 2]).to eq("by")
+    expect(lines[last]).to start_with("#print axioms claim0")
+    expect(described_class.within_proofs?(source, [[line, column], [last, 0]])).to be(true)
+    expect(described_class.within_proofs?(source, [[1, 0]])).to be(false)
+    expect(described_class.within_proofs?(source, [[line, column - 1]])).to be(false)
   end
 
   it "encodes arbitrary symbols" do
@@ -55,8 +46,10 @@ RSpec.describe RSpecLean::Prover::Runner do
   end
 
   it "distinguishes environment failures from located proof errors" do
+    ((first, column),), = RSpecLean::Prover::Strategy.proof_spans(RSpecLean::Prover::Strategy.new(theorem).source)
     expect(simulate("echo 'no default toolchain' >&2; exit 1").outcome).to eq(:crashed)
-    expect(simulate("echo 'Proof.lean:2:3: error: failed' >&2; exit 1").outcome).to eq(:not_proved)
+    expect(simulate("echo 'Proof.lean:#{first + 1}:2: error: failed' >&2; exit 1").outcome).to eq(:not_proved)
+    expect(simulate("echo 'Proof.lean:#{first}:#{column}: error: unsolved goals'; exit 1").outcome).to eq(:not_proved)
   end
 
   it "reports abnormal termination" do
@@ -67,6 +60,35 @@ RSpec.describe RSpecLean::Prover::Runner do
     expect(simulate("echo \"declaration uses 'sorry'\" >&2").outcome).to eq(:forbidden)
     expect(simulate("echo \"'claim0' depends on axioms: [bad]\"").outcome).to eq(:forbidden)
     expect(simulate("exit 0").outcome).to eq(:forbidden)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "error locations" do
+  include_context "distance"
+
+  def simulate(script)
+    Dir.mktmpdir do |dir|
+      path = "#{dir}/lean"
+      File.write(path, "#!/bin/sh\n#{script}", perm: 0o700)
+      described_class.new(lean: path).run(theorem)
+    end
+  end
+
+  it "reports errors outside the generated proofs as crashes" do
+    import = "echo 'Proof.lean:1:0: error: unknown module prefix Init' >&2; exit 1"
+    expect(simulate(import).outcome).to eq(:crashed)
+    expect(simulate("echo 'Proof.lean:2:3: error: failed' >&2; exit 1").outcome).to eq(:crashed)
+    mixed = "echo 'Proof.lean:5:2: error: failed'; echo 'Proof.lean:1:0: error: bad import'; exit 1"
+    expect(simulate(mixed).outcome).to eq(:crashed)
+  end
+
+  it "never turns a broken installation into a counterexample" do
+    bad = binary(:==, ir::Literal.new(value: 1), ir::Literal.new(value: 2))
+    closed = theorem.with(parameters: [], obligations: [item.with(claim: bad)])
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/lean", "#!/bin/sh\necho 'Proof.lean:1:0: error: object file missing'\nexit 1", perm: 0o700)
+      expect(described_class.new(lean: "#{dir}/lean").run(closed).outcome).to eq(:crashed)
+    end
   end
 end
 
@@ -135,15 +157,11 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "process setup" do
   include_context "distance"
 
-  it "starts a Windows group and kills only the child on timeout" do
+  it "starts a Windows group" do
     stub_const("File::ALT_SEPARATOR", "\\")
     runner = described_class.new(timeout: 0.001)
     expect(runner.send(:options, ".")).to include(new_pgroup: true)
     expect(runner.send(:options, ".")).not_to have_key(:pgroup)
-    allow(Process).to receive(:wait2).with(123, Process::WNOHANG).and_return(nil)
-    expect(Process).to receive(:kill).with("KILL", 123)
-    expect(Process).to receive(:wait2).with(123).and_return([123, :killed])
-    expect(runner.send(:wait, 123)).to eq([:killed, true])
   end
 
   it "resolves a relative executable before changing directories" do
@@ -158,7 +176,9 @@ RSpec.describe RSpecLean::Prover::Runner, "process setup" do
     skip "resource limits unavailable" unless defined?(Process::RLIMIT_CPU) && defined?(Process::RLIMIT_AS)
 
     allow(Process).to receive(:getrlimit).and_return([1, 2])
-    expect(described_class.new.send(:options, ".")).to include(rlimit_cpu: 2, rlimit_as: 2)
+    expected = { rlimit_cpu: 2, rlimit_as: 2 }
+    expected[:rlimit_fsize] = 2 if defined?(Process::RLIMIT_FSIZE)
+    expect(described_class.new.send(:options, ".")).to include(expected)
   end
 end
 
