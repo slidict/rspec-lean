@@ -11,8 +11,9 @@ This repository builds two gems that formally verify Ruby methods with
 Each gem ships the shared engine (`rspec_lean`) and only its own adapter, so
 neither installs the other framework. Both are released together at one
 version. Add the one for your test framework to your Gemfile, or both.
-Check which versions are published with `gem list --remote --all rspec-lean`
-(or `minitest-lean`) and use one that includes the engine.
+The engine ships in both gems from the first release after the placeholder
+0.0.1; check the versions with `gem list --remote --all rspec-lean` (or
+`minitest-lean`).
 
 Both need a Lean 4 toolchain: the one in [`lean-toolchain`](lean-toolchain),
 installed with elan. Having both gems in one bundle (or installed side by side)
@@ -74,16 +75,16 @@ docker compose down
 
 1. Run **Bump Version** from `main` in the Actions tab. `auto` picks the level from commits since the current version's tag. If that tag is missing, release the pending version first or choose a manual level. If the bump branch already exists, use the existing branch.
 2. CI does not start automatically on the pull request it opens. Close and reopen it to start CI, then review and merge it.
-3. Approve the `release` environment deployment. For an unpublished version, the Release workflow then:
-   - runs a read-only test job: the pinned Lean, both full suites and both proof examples, as CI's `lean` job does;
-   - builds both gems in a separate job without Lean, and points `v<version>` at the release commit;
+3. Wait for the test job, then approve the `release` environment deployment. The test job runs first, with the pinned Lean, as CI's `lean` job does. After the approval, one job:
+   - rechecks what is unpublished and fails if `v<version>` is now on another commit;
+   - builds both gems and points `v<version>` at the release commit;
    - publishes each gem that RubyGems.org does not list yet.
 
 If one gem fails after the other was published:
 
 - Re-run the failed release job while GitHub allows it. It keeps the tag and publishes only the missing gem.
-- Until then, later pushes to `main` release nothing and log a warning.
-- If the run can no longer be re-run, run **Bump Version** with a manual level. The gem that failed then skips the partly released version.
+- Until then, later pushes to `main` release nothing and leave a warning and a "Release blocked" note in the run summary.
+- If the run can no longer be re-run, run **Bump Version** with a manual level. The gem that failed then skips the partly released version. Its tag has no GitHub Release, and the next release's notes skip it, so its changes appear under the next notes.
 
 After the gems are published, the same workflow publishes the GitHub Release notes for `v<version>`; see [Releases](docs/development.md#releases).
 

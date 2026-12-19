@@ -71,8 +71,9 @@ tag.
 After the test job passes and the `release` environment is approved, the
 workflow pushes the tag `v<version>`, publishes each gem that RubyGems.org does
 not list yet, then publishes the notes for that tag. Both gems share the tag and
-the notes. The notes compare with the previous `v<version>` tag, and only the
-newest version becomes the Latest release. The publication job refreshes the
+the notes. The notes compare with the previous `v<version>` tag that has a
+published release, so a half-released version is skipped, and only the newest
+version becomes the Latest release. The publication job refreshes the
 notes even if the draft job failed or was cancelled.
 
 While a tag has no published release, draft jobs leave the shared draft
