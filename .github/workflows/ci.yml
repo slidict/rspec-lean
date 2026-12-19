@@ -29,9 +29,9 @@ jobs:
       - run: gem build rspec-lean.gemspec
       - run: gem build minitest-lean.gemspec
 
-  # Builds the Lean proofs and runs every spec tagged :lean and the Minitest
-  # suite with Lean, so every spec and test that proves with real Lean runs
-  # here (the test job has no Lean and skips them). RSPEC_LEAN_REQUIRE_LEAN
+  # Builds the Lean proofs and runs the full RSpec and Minitest suites with
+  # Lean, so every spec and test that proves with real Lean runs here, tagged
+  # or not (the test job has no Lean and skips them). RSPEC_LEAN_REQUIRE_LEAN
   # makes them fail instead of skipping when Lean is missing.
   lean:
     runs-on: ubuntu-latest
@@ -70,7 +70,7 @@ jobs:
       - run: lake --version
       - run: lake build --wfail
         timeout-minutes: 10
-      - run: bundle exec rspec --tag lean
+      - run: bundle exec rspec
       - run: bundle exec rake test
       - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
       - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
