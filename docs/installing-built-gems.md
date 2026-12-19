@@ -11,8 +11,11 @@ sh scripts/check-installed-gems.sh minitest-lean
 
 The script installs the selected package from `pkg/` into an empty temporary
 gem home. It runs outside the checkout without Bundler and checks that the gem
-list contains the selected framework. Requiring the other adapter must raise
-`LoadError`. The script removes its temporary project and gem home on exit.
+list contains the selected framework and omits the other framework. Requiring
+the other adapter must raise `LoadError`. The script installs the latest
+compatible releases for missing dependencies, can use compatible Ruby default
+gems, and prints dependency versions. Set `GEM_SOURCE` to use a different gem
+source. The script removes its temporary project and gem home on exit.
 
 Put the Lean version pinned in [lean-toolchain](../lean-toolchain) on `PATH` to
 run the proof checks. Without Lean, the script runs the install, dependency
@@ -60,7 +63,7 @@ require "rspec/lean"
 require_relative "calculator"
 
 if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
-  RSpecLean.configuration.timeout = Integer(timeout)
+  RSpecLean.configuration.timeout = Float(timeout)
 end
 
 RSpec.describe Calculator do
@@ -96,7 +99,7 @@ require "minitest/lean"
 require_relative "calculator"
 
 if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
-  RSpecLean.configuration.timeout = Integer(timeout)
+  RSpecLean.configuration.timeout = Float(timeout)
 end
 
 class DistanceProofTest < Minitest::Test

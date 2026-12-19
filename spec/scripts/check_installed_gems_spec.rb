@@ -16,18 +16,18 @@ module InstalledGemScript
     #!/bin/sh
     case "$1" in
       install) exit 0 ;;
-      list) printf '%s\\n' minitest-lean minitest ;;
+      list) printf '%%s\\n' %s ;;
       *) exit 2 ;;
     esac
   SH
 
   RUBY_STUB = <<~SH.freeze
     #!/bin/sh
-    if [ "$1" = cases.rb ]; then
-      printf '%s\\n' '16 runs, 16 assertions, 0 failures, 0 errors, 0 skips'
-    else
-      exec #{Shellwords.escape(RbConfig.ruby)} "$@"
-    fi
+    case "$1" in
+      cases.rb) printf '%s\\n' '  16 runs; 16 assertions, 0 failures, 0 errors, 0 skips' ;;
+      proof.rb) printf '%s\\n' '1 run, 1 assertion, 0 failures, 0 errors, 0 skips' ;;
+      *) exec #{Shellwords.escape(RbConfig.ruby)} "$@" ;;
+    esac
   SH
 
   def stage_checkout(dir)
@@ -37,24 +37,27 @@ module InstalledGemScript
     end
   end
 
-  def run_without_lean(required)
+  def run_stubbed(required: nil, other_framework: false, lean: false)
     Dir.mktmpdir do |dir|
       stage_checkout(dir)
       FileUtils.mkdir_p(File.join(dir, "pkg"))
       FileUtils.touch(File.join(dir, "pkg/minitest-lean-#{RSpecLean::VERSION}.gem"))
       bin = File.join(dir, "bin")
-      make_stub_path(bin)
+      make_stub_path(bin, other_framework:)
+      File.write(File.join(bin, "lean"), "#!/bin/sh\nexit 1\n", perm: 0o700) if lean
       env = { "PATH" => bin, "RSPEC_LEAN_REQUIRE_LEAN" => required }
       Open3.capture3(env, File.join(bin, "sh"), File.join(dir, SCRIPT), "minitest-lean")
     end
   end
 
-  def make_stub_path(bin)
+  def make_stub_path(bin, other_framework:)
     FileUtils.mkdir_p(bin)
-    %w[sh env dirname mktemp mkdir cat grep rm].each do |command|
+    %w[sh env dirname mktemp mkdir cat grep rm cp tail].each do |command|
       FileUtils.ln_s(LeanToolchain.find(command), File.join(bin, command))
     end
-    File.write(File.join(bin, "gem"), GEM_STUB, perm: 0o700)
+    gems = ["minitest-lean (#{RSpecLean::VERSION})", "minitest (6.1.0)", "prism (1.9.0)"]
+    gems << "rspec-core (3.13.7)" if other_framework
+    File.write(File.join(bin, "gem"), format(GEM_STUB, Shellwords.join(gems)), perm: 0o700)
     File.write(File.join(bin, "ruby"), RUBY_STUB, perm: 0o700)
   end
 end
@@ -83,15 +86,44 @@ RSpec.describe "scripts/check-installed-gems.sh without Lean" do
   include InstalledGemScript
 
   it "runs the ordinary cases and skips the proofs by default" do
-    out, err, status = run_without_lean(nil)
+    out, err, status = run_stubbed
     expect(status).to be_success, err
-    expect(out).to include("passes all 16 cases", "skipped: lean not found")
+    expect(out).to include("minitest (6.1.0)", "prism (1.9.0)", "passes all 16 cases", "skipped: lean not found")
   end
 
   it "fails when Lean is required" do
-    out, err, status = run_without_lean("1")
+    out, err, status = run_stubbed(required: "1")
     expect(status.exitstatus).to eq(1)
     expect(out).to include("passes all 16 cases")
     expect(err).to include("lean not found (RSPEC_LEAN_REQUIRE_LEAN=1)")
+  end
+end
+
+RSpec.describe "scripts/check-installed-gems.sh failure checks" do
+  include InstalledGemScript
+
+  it "fails when the installed gem list includes the other framework" do
+    _, err, status = run_stubbed(other_framework: true)
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("rspec-core is present in the gem list")
+  end
+
+  it "fails when the violating implementation unexpectedly passes the proof" do
+    out, err, status = run_stubbed(lean: true)
+    expect(status.exitstatus).to eq(1)
+    expect(out).to include("correct implementation passes the proof", "violating implementation passes all 16 cases")
+    expect(err).to include("1 run, 1 assertion", "violating implementation: proof unexpectedly passed")
+  end
+end
+
+RSpec.describe "the installed gem examples in the guide" do
+  it "documents the same Ruby blocks the script writes" do
+    root = InstalledGemScript::ROOT
+    guide = File.read(File.join(root, "docs/installing-built-gems.md")).scan(/^```ruby\s*\n(.*?)^```$/m).flatten
+    script = File.read(File.join(root, InstalledGemScript::SCRIPT)).scan(/<<'RUBY'\n(.*?)^RUBY$/m).flatten
+    normalize = ->(blocks) { blocks.map { |block| block.lines.map(&:rstrip).join("\n").strip } }
+
+    expect(script).not_to be_empty
+    expect(normalize.call(guide)).to eq(normalize.call(script))
   end
 end

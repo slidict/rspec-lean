@@ -18,56 +18,67 @@ fail_with_output() {
 
 [ "$#" -eq 1 ] || usage
 name=$1
+separator='[,;[:space:]]+'
 case "$name" in
   rspec-lean)
     framework=rspec-core
     other=minitest
     other_adapter=minitest/lean
-    cases_pass='^16 examples, 0 failures$'
-    proof_pass='^1 example, 0 failures$'
-    proof_fail='^1 example, 1 failure$'
+    no_pending="(${separator}0 pending)?[[:space:]]*$"
+    cases_pass="^[[:space:]]*16 examples${separator}0 failures$no_pending"
+    proof_pass="^[[:space:]]*1 examples?${separator}0 failures$no_pending"
+    proof_fail="^[[:space:]]*1 examples?${separator}1 failures?$no_pending"
     ;;
   minitest-lean)
     framework=minitest
     other=rspec-core
     other_adapter=rspec/lean
-    cases_pass='^16 runs, 16 assertions, 0 failures, 0 errors, 0 skips$'
-    proof_pass='^1 runs, 1 assertions, 0 failures, 0 errors, 0 skips$'
-    proof_fail='^1 runs, [0-9]+ assertions, 1 failures, 0 errors, 0 skips$'
+    no_errors="${separator}0 errors${separator}0 skips([[:space:][:punct:]]|$)"
+    cases_pass="^[[:space:]]*16 runs${separator}16 assertions${separator}0 failures$no_errors"
+    proof_pass="^[[:space:]]*1 runs?${separator}1 assertions?${separator}0 failures$no_errors"
+    proof_fail="^[[:space:]]*1 runs?${separator}[0-9]+ assertions?${separator}1 failures?$no_errors"
     ;;
   *) usage ;;
 esac
 
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P) || fail "cannot find the repository"
-version=$(env -i HOME="$HOME" PATH="$PATH" ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
-  -e 'print RSpecLean::VERSION') || fail "cannot read the gem version"
-package="pkg/$name-$version.gem"
-[ -f "$root/$package" ] || fail "missing $package; run bundle exec rake build first"
-
 work=$(env -i PATH="$PATH" mktemp -d) || fail "cannot create a temporary directory"
 trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
+run_home=${HOME:-$work}
 gem_home="$work/gems"
 mkdir "$gem_home" "$work/correct" "$work/violation"
 cd "$work/correct"
 
 isolated() {
-  env -i HOME="$work" PATH="$PATH" GEM_HOME="$gem_home" GEM_PATH="$gem_home" \
-    ${RSPEC_LEAN_TIMEOUT+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
+  env -i HOME="$run_home" PATH="$PATH" GEM_HOME="$gem_home" GEM_PATH="$gem_home" \
+    ${http_proxy+"http_proxy=$http_proxy"} ${https_proxy+"https_proxy=$https_proxy"} ${no_proxy+"no_proxy=$no_proxy"} \
+    ${HTTP_PROXY+"HTTP_PROXY=$HTTP_PROXY"} ${HTTPS_PROXY+"HTTPS_PROXY=$HTTPS_PROXY"} ${NO_PROXY+"NO_PROXY=$NO_PROXY"} \
+    ${SSL_CERT_FILE+"SSL_CERT_FILE=$SSL_CERT_FILE"} ${SSL_CERT_DIR+"SSL_CERT_DIR=$SSL_CERT_DIR"} \
+    ${GEM_SOURCE+"GEM_SOURCE=$GEM_SOURCE"} ${TMPDIR+"TMPDIR=$TMPDIR"} \
+    ${RSPEC_LEAN_TIMEOUT:+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
 }
 
-if ! output=$(isolated gem install --norc --no-document "$root/$package" 2>&1); then
+version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
+  -e 'print RSpecLean::VERSION') || fail "cannot read the gem version"
+package="pkg/$name-$version.gem"
+[ -f "$root/$package" ] || fail "missing $package; run bundle exec rake build first"
+
+if ! output=$(isolated gem install --norc --no-document \
+    ${GEM_SOURCE:+--clear-sources} ${GEM_SOURCE:+--source="$GEM_SOURCE"} "$root/$package" 2>&1); then
   fail "installing $name failed: $(printf '%s' "$output" | tr '\n' ' ')"
 fi
 printf 'ok: installed %s in a clean gem home\n' "$name"
 
-gems=$(isolated gem list --norc --local --no-versions) || fail "cannot list installed gems"
-printf '%s\n' "$gems" | grep -Fxq "$name" || fail "$name is missing from the gem list"
-printf '%s\n' "$gems" | grep -Fxq "$framework" || fail "$framework is missing from the gem list"
-if printf '%s\n' "$gems" | grep -Fxq "$other"; then
+gems=$(isolated gem list --norc --local) || fail "cannot list installed gems"
+printf '%s\n' "$gems" | grep -Eq "^$name " || fail "$name is missing from the gem list"
+printf '%s\n' "$gems" | grep -Eq "^$framework " || fail "$framework is missing from the gem list"
+if printf '%s\n' "$gems" | grep -Eq "^$other "; then
   fail "$other is present in the gem list"
 fi
 printf 'ok: %s is installed without %s\n' "$framework" "$other"
+printf 'Dependency versions:\n'
+printf '%s\n' "$gems" | grep -E "^($framework|prism) "
 
 if ! output=$(isolated ruby -e '
   adapter = ARGV.fetch(0)
@@ -109,7 +120,7 @@ require "rspec/lean"
 require_relative "calculator"
 
 if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
-  RSpecLean.configuration.timeout = Integer(timeout)
+  RSpecLean.configuration.timeout = Float(timeout)
 end
 
 RSpec.describe Calculator do
@@ -138,7 +149,7 @@ require "minitest/lean"
 require_relative "calculator"
 
 if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
-  RSpecLean.configuration.timeout = Integer(timeout)
+  RSpecLean.configuration.timeout = Float(timeout)
 end
 
 class DistanceProofTest < Minitest::Test
@@ -153,7 +164,7 @@ fi
 
 run_test() {
   if [ "$name" = rspec-lean ]; then
-    isolated "$gem_home/bin/rspec" "$1"
+    isolated "$gem_home/bin/rspec" --options /dev/null "$1"
   else
     isolated ruby "$1"
   fi
