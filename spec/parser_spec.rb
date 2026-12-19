@@ -108,6 +108,21 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "valid expressions" do
   end
 end
 
+RSpec.describe RSpecLean::Parser::SpecificationParser, "logical operators" do
+  include_context "proof strings"
+
+  %w[and or].each do |operator|
+    it "reports keyword #{operator} at the expression position" do
+      code = "prove :m, a: Integer do |a|\n  assert((a > 0 #{operator} a < 2))\nend"
+      expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /proof.rb:2:11: unsupported/)
+    end
+  end
+
+  it "accepts symbolic conjunction and disjunction" do
+    expect { parse("prove(:m, a: Integer) { |a| assert(a > 0 && (a < 2 || a > 4)) }") }.not_to raise_error
+  end
+end
+
 RSpec.describe RSpecLean::Parser::SpecificationParser, "custom subjects" do
   include_context "proof strings"
 
