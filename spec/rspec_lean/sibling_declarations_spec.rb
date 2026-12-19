@@ -129,3 +129,33 @@ RSpec.describe "Declarations with unrelated sibling examples" do
     end
   end
 end
+
+RSpec.describe "Minitest declarations with unrelated siblings" do
+  include SiblingDeclarations
+
+  it "ignores hook calls in other tests and in sibling proof blocks" do
+    Tempfile.create(["proofs", ".rb"]) do |file|
+      file.write(<<~RUBY)
+        class CalculatorProofTest < Minitest::Test
+          def test_increment
+            assert_proof Calculator, :increment, a: Integer do |a|
+              assert_equal(a + 1, Calculator.new.increment(a))
+            end
+            assert_proof Calculator, :add, a: Integer, b: Integer do |a, b|
+              stub(:helper)
+            end
+          end
+
+          def test_with_mock
+            stub(:helper)
+          end
+        end
+      RUBY
+      file.flush
+      stub_const("CalculatorProofTest", Class.new(Minitest::Test))
+      first, sibling = specifications(file.path, :minitest)
+      expect(analyse(first).target.name).to eq(:increment)
+      expect { analyse(sibling) }.to raise_error(RSpecLean::SpecificationError, /unsupported/)
+    end
+  end
+end

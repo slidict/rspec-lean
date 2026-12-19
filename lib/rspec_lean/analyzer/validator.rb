@@ -52,7 +52,16 @@ module RSpecLean
         return if node.equal?(@proof_call) || unrelated?(node)
 
         check_definition(node)
-        node.compact_child_nodes.each { |child| check_setup(child) }
+        setup_children(node).each { |child| check_setup(child) }
+      end
+
+      def setup_children(node)
+        children = node.compact_child_nodes
+        if !rspec? && node.is_a?(Prism::CallNode) && !node.receiver && node.name == :assert_proof &&
+           node.block.is_a?(Prism::BlockNode) && !wraps_proof?(node, @proof_call)
+          children.delete(node.block)
+        end
+        children
       end
 
       def check_definition(node)
@@ -66,10 +75,19 @@ module RSpecLean
 
       def unrelated?(node)
         return false if enclosing?(node, @proof_call)
-        return true if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
-        return false unless node.is_a?(Prism::CallNode) && node.block
 
-        example_block?(node) || (GROUPS + %i[shared_context shared_examples let let!]).include?(node.name)
+        case node
+        when Prism::ClassNode, Prism::ModuleNode then true
+        when Prism::DefNode then minitest_test?(node)
+        when Prism::CallNode
+          node.block &&
+            (example_block?(node) || (GROUPS + %i[shared_context shared_examples let let!]).include?(node.name))
+        else false
+        end
+      end
+
+      def minitest_test?(node)
+        !rspec? && !node.receiver && node.name.start_with?("test_")
       end
 
       def check_parent(parent)
