@@ -53,3 +53,9 @@ module RSpecLean
     end
   end
 end
+
+require_relative "rspec_lean/ir/theorem"
+require_relative "rspec_lean/transformer/expression_transformer"
+require_relative "rspec_lean/transformer/function_transformer"
+require_relative "rspec_lean/analyzer/type_checker"
+require_relative "rspec_lean/analyzer/validator"
