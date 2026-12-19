@@ -24,3 +24,20 @@ RSpec.describe "Gemspec dependencies" do
     expect(deps).not_to have_key("rspec-core")
   end
 end
+
+RSpec.describe "Gemspec files" do
+  let(:root) { File.expand_path("..", __dir__) }
+  let(:rspec_files) { Gem::Specification.load(File.join(root, "rspec-lean.gemspec")).files }
+  let(:minitest_files) { Gem::Specification.load(File.join(root, "minitest-lean.gemspec")).files }
+  let(:shared_files) { ["lib/rspec_lean.rb"] + Dir["lib/rspec_lean/**/*.rb", base: root] }
+
+  it "packages shared code in rspec-lean and excludes minitest adapter" do
+    expect(rspec_files).to include(*shared_files, "lib/rspec/lean.rb")
+    expect(rspec_files.none? { |file| file.start_with?("lib/minitest/") }).to be(true)
+  end
+
+  it "packages shared code in minitest-lean and excludes rspec adapter" do
+    expect(minitest_files).to include(*shared_files, "lib/minitest/lean.rb")
+    expect(minitest_files.none? { |file| file.start_with?("lib/rspec/") }).to be(true)
+  end
+end

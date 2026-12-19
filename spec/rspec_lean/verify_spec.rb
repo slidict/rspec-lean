@@ -1,0 +1,68 @@
+# frozen_string_literal: true
+
+require_relative "../support/calculator"
+
+RSpec.describe RSpecLean, ".verify default verifier" do
+  around do |example|
+    previous = described_class.configuration.verifier
+    example.run
+  ensure
+    described_class.configuration.verifier = previous
+  end
+
+  it "uses a default verifier that returns unsupported and never passes" do
+    spec = RSpecLean::Dsl::Specification.build(
+      target: Calculator, method_name: :increment, parameters: { a: Integer },
+      body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
+    )
+    described_class.reset_configuration!
+    result = described_class.verify(spec)
+
+    expect(result).to be_unsupported
+    expect(result).not_to be_passed
+    expect(result.reason).to eq("Lean verification is not implemented yet")
+  end
+end
+
+RSpec.describe RSpecLean, ".verify custom verifier" do
+  around do |example|
+    previous = described_class.configuration.verifier
+    example.run
+  ensure
+    described_class.configuration.verifier = previous
+  end
+
+  it "delegates to configuration.verifier and validates the returned Result" do
+    spec = RSpecLean::Dsl::Specification.build(
+      target: Calculator, method_name: :increment, parameters: { a: Integer },
+      body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
+    )
+    described_class.configuration.verifier = lambda do |received|
+      RSpecLean::Result.proved(message: received.method_name.to_s)
+    end
+    result = described_class.verify(spec)
+
+    expect(result).to be_proved
+    expect(result.message).to eq("increment")
+  end
+end
+
+RSpec.describe RSpecLean, ".verify error handling" do
+  around do |example|
+    previous = described_class.configuration.verifier
+    example.run
+  ensure
+    described_class.configuration.verifier = previous
+  end
+
+  it "raises SpecificationError for non-Specification input and VerificationError for invalid verifier output" do
+    spec = RSpecLean::Dsl::Specification.build(
+      target: Calculator, method_name: :increment, parameters: { a: Integer },
+      body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
+    )
+    described_class.configuration.verifier = ->(_received) { :not_a_result }
+
+    expect { described_class.verify(:not_a_spec) }.to raise_error(RSpecLean::SpecificationError)
+    expect { described_class.verify(spec) }.to raise_error(RSpecLean::VerificationError)
+  end
+end

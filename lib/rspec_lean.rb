@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+require_relative "rspec_lean/version"
+require_relative "rspec_lean/errors"
+require_relative "rspec_lean/specification"
+require_relative "rspec_lean/result"
+require_relative "rspec_lean/dsl/specification"
+require_relative "rspec_lean/configuration"
+require_relative "rspec_lean/failure_formatter"
+require_relative "rspec_lean/outcome"
+
+# Shared formal verification specification model, DSL, and entry point.
+module RSpecLean
+  class << self
+    def configuration
+      @configuration ||= Configuration.new
+    end
+
+    def configure
+      yield configuration
+    end
+
+    def reset_configuration!
+      @configuration = Configuration.new
+    end
+
+    def verify(spec)
+      raise SpecificationError, "expected an RSpecLean::Specification" unless spec.is_a?(Specification)
+      unless spec.parameters.values.all? { |type| type.equal?(Integer) }
+        return Result.unsupported("Only Integer parameters are supported")
+      end
+
+      verifier = configuration.verifier
+      raise VerificationError, "configured verifier must respond to call" unless verifier.respond_to?(:call)
+
+      result = call_verifier(verifier, spec)
+      raise VerificationError, "verifier must return an RSpecLean::Result" unless result.is_a?(Result)
+
+      result
+    end
+
+    private
+
+    def call_verifier(verifier, spec)
+      verifier.call(spec)
+    rescue StandardError => e
+      raise VerificationError, "verifier failed: #{e.message}", cause: e
+    end
+  end
+end
