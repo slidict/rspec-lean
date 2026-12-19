@@ -58,11 +58,24 @@ module RSpecLean
       def check_call(node)
         check_group(node.receiver)
         return declaration(node) if node.name == :prove
+        return check_let(node) if %i[let let!].include?(node.name)
 
         arguments(node).each { |arg| check_group(arg) }
-        return if SCOPED.include?(node.name) && !node.receiver && node.block.is_a?(Prism::BlockNode)
+        return if scoped?(node)
 
         check_setup_block(node)
+      end
+
+      def scoped?(node)
+        SCOPED.include?(node.name) && !node.receiver && node.block.is_a?(Prism::BlockNode)
+      end
+
+      def check_let(node)
+        args = arguments(node)
+        reject_group(node) unless args.one? && node.block.is_a?(Prism::BlockNode) && !node.receiver
+        name = args.first
+        reject_group(node) unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+        reject_group(node) if %w[subject described_class].include?(name.unescaped)
       end
 
       def check_setup_block(node)

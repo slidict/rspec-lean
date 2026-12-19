@@ -193,8 +193,12 @@ is never ignored or executed.
 
 RSpec `subject` and Minitest `Class.new` are syntactic receivers for a stateless
 instance method. Verification creates no instance. Reject custom subjects,
-`let`, mocks, `setup`, instance variables, dynamic dispatch and initialization
-logic. Monkey-patched core methods and custom input classes are outside scope.
+shared context imports, mocks, setup hooks, instance variables, dynamic dispatch
+and initialization logic. Literal `let` names unrelated to the receiver are allowed.
+Verification checks the owners and native implementations of Integer and Boolean
+operators, including inherited equality and negation. It rejects replacements.
+MRI may expose a native numeric operation through a VM delegate to C.
+Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of
 standard Ruby Integer semantics. Lean must check generated proofs offline
