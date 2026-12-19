@@ -96,10 +96,17 @@ module RSpecLean
       end
 
       def check_scope(scope, target)
+        check(target, "calls are unsupported in function bodies")
+        check_signature(target)
+        arguments.each { |arg| arg.check_scope(scope, target) }
+      end
+
+      private
+
+      def check_signature(target)
         check(name == target.name, "wrong target method")
         check(arguments.map(&:type) == target.parameters.map(&:type), "invalid argument types")
         check(type == target.body.type, "invalid return type")
-        arguments.each { |arg| arg.check_scope(scope, target) }
       end
     end
 

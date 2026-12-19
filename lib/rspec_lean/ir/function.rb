@@ -24,7 +24,7 @@ module RSpecLean
       def validate
         check_name(name)
         check(body.is_a?(Expression), "expected a function body")
-        body.check_scope(parameter_scope, self)
+        body.check_scope(parameter_scope, nil)
       end
     end
   end
