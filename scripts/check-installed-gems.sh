@@ -43,6 +43,7 @@ esac
 
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P) || fail "cannot find the repository"
 work=$(env -i PATH="$PATH" ${TMPDIR+"TMPDIR=$TMPDIR"} mktemp -d) || fail "cannot create a temporary directory"
+work=$(CDPATH='' cd "$work" && pwd -P) || fail "cannot resolve the temporary directory"
 trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
 run_home=${HOME:-$work}

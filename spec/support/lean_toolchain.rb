@@ -12,7 +12,7 @@ module LeanToolchain
   COMMANDS = %w[lean lake].freeze
   # Seconds a single `lake` call may take. A stale lock file makes `lake build`
   # wait silently, so every call has a limit.
-  TIMEOUT = Float(ENV.fetch("RSPEC_LEAN_TIMEOUT", "600"))
+  TIMEOUT = ENV["RSPEC_LEAN_TIMEOUT"].to_s.then { |timeout| timeout.empty? ? 600.0 : Float(timeout) }
   WINDOWS_EXTENSIONS = %w[.COM .EXE .BAT .CMD].freeze
   # Lean source text that leaves a proof unchecked: holes, native evaluation,
   # declarations the kernel trusts, and debug options such as debug.skipKernelTC.
@@ -108,7 +108,7 @@ module LeanToolchain
 
     kill(wait.pid)
     wait.join
-    raise TimeoutError, "#{command.join(' ')} timed out after #{timeout}s\n#{errors.value}"
+    raise TimeoutError, "#{command.join(' ')} timed out after #{format('%<time>g', time: timeout)}s\n#{errors.value}"
   end
 
   def write_input(stdin, input)

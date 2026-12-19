@@ -61,7 +61,7 @@ RSpec.describe LeanToolchain, ".run", :lean do
   it "kills a command that runs past its timeout and reports its stderr" do
     script = "$stderr.puts 'waiting for lake.lock'; $stderr.flush; spawn(RbConfig.ruby, '-e', 'sleep 60'); sleep 60"
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    expect { described_class.run(RbConfig.ruby, "-e", script, chdir: Dir.pwd, timeout: 5) }
+    expect { described_class.run(RbConfig.ruby, "-e", script, chdir: Dir.pwd, timeout: 5.0) }
       .to raise_error(LeanToolchain::TimeoutError, /timed out after 5s\nwaiting for lake\.lock/)
     expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 30
   end
