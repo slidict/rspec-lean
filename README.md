@@ -1,15 +1,32 @@
 # rspec-lean
 
-rspec-lean aims to let you formally verify Ruby methods with [Lean 4](https://lean-lang.org/) from [RSpec](https://rspec.info/).
+This repository builds two gems that formally verify Ruby methods with
+[Lean 4](https://lean-lang.org/):
 
-**Status: early development; no features are usable yet.**
+| Gem | Framework | Entry point | Runtime dependencies |
+|---|---|---|---|
+| `rspec-lean` | [RSpec](https://rspec.info/) | `require "rspec/lean"` | `rspec-core`, `prism` |
+| `minitest-lean` | [Minitest](https://github.com/minitest/minitest) | `require "minitest/lean"` | `minitest`, `prism` |
 
-## minitest-lean
+Each gem ships the shared engine (`rspec_lean`) and only its own adapter, so
+neither installs the other framework. Both are released together at one
+version. Install the one for your test framework, or both:
 
-minitest-lean aims to let you formally verify Ruby methods with Lean 4 from [Minitest](https://github.com/minitest/minitest).
-It is in early development and has no usable features yet.
+```ruby
+# Gemfile
+group :test do
+  gem "rspec-lean"    # RSpec
+  gem "minitest-lean" # Minitest
+end
+```
 
-For the first release, run **Release** from `main` with `gem: minitest-lean`, then approve the `release` environment.
+Both need a Lean 4 toolchain: the one in [`lean-toolchain`](lean-toolchain),
+installed with elan. Using both gems in one process needs the same version of
+each; a mismatch raises `RSpecLean::Error` when the second adapter loads.
+
+**Status: early development.** The engine proves integer methods in a small
+Ruby subset (see [Public API design](docs/design/api.md)). Nothing is
+published on RubyGems.org yet, and the API may still change.
 
 ## Development
 
@@ -59,7 +76,9 @@ docker compose down
 
 1. Run **Bump Version** from `main` in the Actions tab. `auto` picks the level from commits since the current version's tag. If that tag is missing, release the pending version first or choose a manual level. If the bump branch already exists, use the existing branch.
 2. CI does not start automatically on the pull request it opens. Close and reopen it to start CI, then review and merge it.
-3. Approve the `release` environment deployment. For an unpublished version, the Release workflow ensures `v<version>` points to the release commit and publishes the gem to RubyGems.org. If publishing fails after tagging, re-run the failed release job.
+3. Approve the `release` environment deployment. For an unpublished version, the Release workflow tests both gems, ensures `v<version>` points to the release commit and publishes each gem that RubyGems.org does not list yet. If one gem fails after the other was published, re-run the failed release job: it keeps the tag and publishes only the missing gem.
+
+Releases run only through that workflow; `rake rspec_lean:release` and `rake minitest_lean:release` refuse. `rake build` builds both gems into `pkg/`. To check built gems in a clean environment, see [Installing the built gems](docs/installing-built-gems.md).
 
 ## License
 
