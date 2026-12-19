@@ -7,6 +7,6 @@ module RSpec
     # loaded first from another gem keeps its own version and the version check in
     # rspec/lean.rb can tell the two apart.
     VERSION = File.read(File.expand_path("../../rspec_lean/version.rb", __dir__))[/VERSION = "([^"]+)"/, 1]&.freeze ||
-              raise("Could not read VERSION from lib/rspec_lean/version.rb")
+              raise("Could not read VERSION from #{File.expand_path('../../rspec_lean/version.rb', __dir__)}")
   end
 end

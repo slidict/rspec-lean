@@ -21,7 +21,7 @@ RSpec.describe "Adapter version files" do
 
         _, err, status = Open3.capture3(RbConfig.ruby, "-e", "load ARGV[0]", File.join(dir, version_file))
         expect(status).not_to be_success
-        expect(err).to include("Could not read VERSION from")
+        expect(err).to include("Could not read VERSION from #{File.join(dir, 'lib/rspec_lean/version.rb')}")
       end
     end
   end
