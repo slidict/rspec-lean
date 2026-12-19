@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "rubygems/package"
 require "stringio"
 require "tmpdir"
@@ -19,8 +20,17 @@ module BuiltGems
     @packages[name] ||= build(name)
   end
 
+  # Directories of the built gems, removed when the suite ends.
+  def directories = (@directories ||= [])
+
+  def cleanup
+    directories.each { |dir| FileUtils.remove_entry(dir, true) }
+    directories.clear
+  end
+
   def build(name)
     dir = Dir.mktmpdir
+    directories << dir
     path = File.join(dir, "#{name}.gem")
     Dir.chdir(ROOT) do
       spec = Gem::Specification.load("#{name}.gemspec")
@@ -41,6 +51,8 @@ module BuiltGems
     $stderr = err
   end
 end
+
+RSpec.configure { |config| config.after(:suite) { BuiltGems.cleanup } }
 
 RSpec.describe "Built gems" do
   BuiltGems::ADAPTERS.each do |name, adapter|
