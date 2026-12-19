@@ -64,12 +64,20 @@ Because a separate core gem was rejected, future shared Functional Core and Impe
 
 Each push to `main` refreshes the **Unreleased** draft. Release Drafter groups
 merged PRs by Conventional Commit title and the `dependencies` label. Only
-`v<version>` releases set the starting point for rspec-lean notes.
-Before the first GitHub Release, comparisons start at the previous rspec-lean tag.
+published `v<version>` releases, not prereleases, set the starting point for
+rspec-lean notes. Before the first GitHub Release, comparisons start at the
+previous rspec-lean tag.
 
 After approval in the `release` environment, the workflow pushes the tag,
 publishes rspec-lean to RubyGems.org, then publishes the notes for that tag.
-The publication job refreshes the notes even if the draft job failed or was cancelled.
-If publication fails, rerun the original workflow at the tagged commit.
-It skips an already published gem or GitHub Release. Manual minitest-lean
-releases use separate tags and leave these notes alone.
+The notes compare with the previous `v<version>` tag, and only the newest
+version becomes the Latest release. The publication job refreshes the notes
+even if the draft job failed or was cancelled.
+
+While a tag has no published release, draft jobs leave the shared draft
+alone. A draft job that started earlier can still turn the just-published
+release back into a draft, so the publication job waits for running draft
+jobs and then checks that the release is still published. If that check or
+publication fails, rerun the failed jobs of the original workflow at the
+tagged commit. It skips an already published gem or GitHub Release.
+Manual minitest-lean releases use separate tags and leave these notes alone.
