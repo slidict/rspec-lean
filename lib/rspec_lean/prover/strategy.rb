@@ -4,6 +4,28 @@ require_relative "../ir/theorem"
 
 module RSpecLean
   module Prover
+    # Try all small tuples. For longer signatures, vary each ternary digit of
+    # the parameter positions so that later parameters also get mixed values.
+    module GuardWitnesses
+      VALUES = [0, 1, -1].freeze
+
+      def self.assignments(count)
+        return VALUES.repeated_permutation(count) if count <= VALUES.size
+
+        uniform = VALUES.map { |value| [value] * count }
+        (uniform + mixed_assignments(count)).uniq
+      end
+
+      def self.mixed_assignments(count)
+        [1, 3, 9, 27].flat_map do |stride|
+          VALUES.permutation.map do |order|
+            Array.new(count) { |index| order[(index / stride) % VALUES.size] }
+          end
+        end
+      end
+      private_class_method :mixed_assignments
+    end
+
     # Encode names because IR symbols may contain arbitrary Ruby punctuation.
     class Strategy
       TYPES = { integer: "Int", boolean: "Prop" }.freeze
@@ -92,12 +114,14 @@ module RSpecLean
         prefix = "∃ #{params}, " unless params.empty?
         <<~LEAN
           theorem reachable#{index} : #{prefix}#{bindings}#{emit(guard)} := by
-            first
-            | (repeat refine ⟨0, ?_⟩); decide
-            | (repeat refine ⟨1, ?_⟩); decide
-            | (repeat refine ⟨-1, ?_⟩); decide
+            #{params.empty? ? 'decide' : witness_tactics(@theorem.parameters.size)}
           #print axioms reachable#{index}
         LEAN
+      end
+
+      def witness_tactics(count)
+        candidates = GuardWitnesses.assignments(count).map { |tuple| "| refine ⟨#{tuple.join(', ')}, ?_⟩; decide" }
+        (["first"] + candidates).join("\n  ")
       end
 
       def emit(expr)

@@ -73,6 +73,19 @@ RSpec.describe "Captured proof source" do
 end
 
 RSpec.describe RSpecLean::Source::MethodResolver, "source identity" do
+  it "preserves errors from the source reader" do
+    reader = double
+    allow(reader).to receive(:read).and_raise(NoMethodError, "reader failed")
+
+    expect { described_class.new(reader:).resolve(Calculator, :max) }
+      .to raise_error(NoMethodError, /reader failed/)
+  end
+
+  it "reports a missing public instance method" do
+    expect { described_class.new.resolve(Calculator, :missing) }
+      .to raise_error(RSpecLean::SpecificationError, /Unknown public instance method Calculator#missing/)
+  end
+
   it "rejects a string eval with the exact file, line and span of a real definition" do
     target = Class.new do
       def value = 1

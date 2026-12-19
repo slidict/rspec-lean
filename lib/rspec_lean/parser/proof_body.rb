@@ -79,11 +79,17 @@ module RSpecLean
         when Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode then nil
         when Prism::LocalVariableReadNode then local_read(node)
         when Prism::IfNode then conditional(node)
-        when Prism::AndNode, Prism::OrNode then compare(node.left, node.right)
+        when Prism::AndNode, Prism::OrNode then logical_expression(node)
         when Prism::ParenthesesNode then single_expression(node.body, node)
         when Prism::CallNode then operation(node)
         else unsupported(node)
         end
+      end
+
+      def logical_expression(node)
+        unsupported(node) unless %w[&& ||].include?(node.operator)
+
+        compare(node.left, node.right)
       end
 
       def local_read(node)

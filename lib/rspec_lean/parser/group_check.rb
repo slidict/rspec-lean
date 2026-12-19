@@ -5,9 +5,9 @@ module RSpecLean
     # Only known RSpec groups establish independent subject scopes.
     module GroupCheck
       GROUPS = %i[describe context example_group fdescribe fcontext xdescribe xcontext].freeze
-      DEFERRED = %i[it specify example before after around prepend_before append_after].freeze
-
-      SCOPED = (GROUPS + DEFERRED).freeze
+      EXAMPLES = %i[it specify example fit fspecify fexample xit xspecify xexample skip pending].freeze
+      DEFERRED = (EXAMPLES + %i[before after around prepend_before append_after]).freeze
+      SCOPED = (GROUPS + DEFERRED + [:prove]).freeze
 
       private
 
@@ -17,13 +17,34 @@ module RSpecLean
 
       def reject_custom_subject(call)
         nodes(nil).grep(Prism::CallNode).each do |node|
-          reject_group(node) if %i[alias_example_group_to configure].include?(node.name)
+          reject_group(node) if configuration_call?(node)
           next unless wraps_proof?(node, call)
           next if DEFERRED.include?(node.name)
 
           reject_group(node) unless GROUPS.include?(node.name)
           check_block(node)
         end
+      end
+
+      def configuration_call?(node)
+        case node
+        in { name: :alias_example_group_to, receiver: Prism::CallNode[name: :configuration, receiver:] }
+          rspec_constant?(receiver)
+        in { name: :configure | :alias_example_group_to, receiver: }
+          receiver.nil? || rspec_constant?(receiver)
+        else false
+        end
+      end
+
+      def rspec_constant?(node)
+        case node
+        in Prism::ConstantReadNode[name: :RSpec] | Prism::ConstantPathNode[name: :RSpec, parent: nil] then true
+        else false
+        end
+      end
+
+      def example_block?(node)
+        node.is_a?(Prism::CallNode) && (EXAMPLES.include?(node.name) || node.name == :prove) && scoped?(node)
       end
 
       def wraps_proof?(node, call)
@@ -42,10 +63,12 @@ module RSpecLean
 
       def check_group(node)
         case node
-        when Prism::StatementsNode then node.body.each { |child| check_group(child) }
         when Prism::CallNode then check_call(node)
-        when Prism::ArrayNode then node.elements.each { |item| check_group(item) }
-        when Prism::ConstantReadNode, Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode, nil then nil
+        when Prism::StatementsNode, Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode,
+             Prism::AssocNode, Prism::ConstantPathNode
+          node.compact_child_nodes.each { |child| check_group(child) }
+        when Prism::ConstantReadNode, Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode,
+             Prism::TrueNode, Prism::FalseNode, Prism::NilNode, nil then nil
         else check_helper(node)
         end
       end
@@ -57,7 +80,7 @@ module RSpecLean
 
       def check_call(node)
         check_group(node.receiver)
-        return parse_declaration(node) if node.name == :prove
+        return if node.equal?(@proof_call)
         return check_let(node) if %i[let let!].include?(node.name)
 
         arguments(node).each { |arg| check_group(arg) }
@@ -67,7 +90,10 @@ module RSpecLean
       end
 
       def scoped?(node)
-        SCOPED.include?(node.name) && !node.receiver && node.block.is_a?(Prism::BlockNode)
+        return false if node.receiver
+        return true if EXAMPLES.include?(node.name) && !node.block
+
+        SCOPED.include?(node.name) && node.block.is_a?(Prism::BlockNode)
       end
 
       def check_let(node)

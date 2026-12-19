@@ -108,10 +108,30 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "valid expressions" do
   end
 end
 
+RSpec.describe RSpecLean::Parser::SpecificationParser, "logical operators" do
+  include_context "proof strings"
+
+  %w[and or].each do |operator|
+    it "reports keyword #{operator} at the expression position" do
+      code = "prove :m, a: Integer do |a|\n  assert((a > 0 #{operator} a < 2))\nend"
+      expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /proof.rb:2:11: unsupported/)
+    end
+  end
+
+  it "accepts symbolic conjunction and disjunction" do
+    expect { parse("prove(:m, a: Integer) { |a| assert(a > 0 && (a < 2 || a > 4)) }") }.not_to raise_error
+  end
+end
+
 RSpec.describe RSpecLean::Parser::SpecificationParser, "custom subjects" do
   include_context "proof strings"
 
   let(:proof) { "prove(:m, a: Integer) { |a| assert(subject.m(a)) }" }
+
+  it "accepts examples declared without blocks" do
+    pending_examples = 'it "todo"; xit; pending "later"; skip'
+    expect { parse("describe(Calc) { #{pending_examples}; #{proof} }") }.not_to raise_error
+  end
 
   it "rejects a custom subject declared after the proof" do
     code = "RSpec.describe(Calc) { #{proof}; subject { OtherCalc.new } }"
@@ -210,5 +230,18 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "group configuration" do
 
   it "ignores deferred example and hook bodies" do
     expect { parse("describe(Calc) { it { subject }; before { subject }; #{proof} }") }.not_to raise_error
+  end
+
+  it "ignores similarly named calls on other receivers" do
+    code = "helper.configure; helper.alias_example_group_to(:scenario); describe(Calc) { #{proof} }"
+    expect { parse(code) }.not_to raise_error
+  end
+
+  ["configure {}", "alias_example_group_to(:scenario)", "::RSpec.configure {}",
+   "RSpec.configuration.alias_example_group_to(:scenario)"].each do |configuration|
+    it "rejects #{configuration} inside an example" do
+      code = "describe(Calc) { it { #{configuration} }; #{proof} }"
+      expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /custom subjects/)
+    end
   end
 end

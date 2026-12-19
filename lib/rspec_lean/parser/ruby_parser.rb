@@ -49,7 +49,7 @@ module RSpecLean
             next if skip && node.is_a?(skip)
 
             output << node
-            stack.concat(node.child_nodes.compact)
+            stack.concat(node.compact_child_nodes)
           end
         end
       end
