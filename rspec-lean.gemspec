@@ -21,7 +21,7 @@ Gem::Specification.new do |spec|
   # List the packaged files explicitly, like minitest-lean, so development files never
   # ship and the list does not depend on git being usable where the gem is built.
   spec.files = Dir["lib/**/*.rb", base: __dir__].reject { |f| f.start_with?("lib/minitest/") } +
-               %w[LICENSE README.md]
+               %w[LICENSE README.md lean-toolchain]
   spec.require_paths = ["lib"]
 
   spec.add_dependency "prism", ">= 0.19", "< 2"
