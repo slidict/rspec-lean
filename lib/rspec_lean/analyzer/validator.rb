@@ -15,8 +15,8 @@ module RSpecLean
                  allow allow_any_instance_of receive receive_messages stub stub_chain subject!].freeze
       DEFINERS = %i[let let! define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
 
-      def proof(spec, names)
-        index_constants(names)
+      def proof(spec)
+        check_environment
         nodes(nil).each { |node| reject_setup(node) }
         @spec = spec
         parse(spec.location.last, method_parameters: spec.parameters.keys, target_name: spec.target.name)
@@ -26,26 +26,19 @@ module RSpecLean
 
       def reject_custom_subject(call)
         super
-        groups = nodes(nil).select { |node| enclosing_group?(node, call) }
+        groups = nodes(nil).select { |node| node.is_a?(Prism::CallNode) && GROUPS.include?(node.name) && wraps_proof?(node, call) }
         groups.reverse_each do |group|
           name = arguments(group).first
           next unless name.is_a?(Prism::ConstantReadNode) || name.is_a?(Prism::ConstantPathNode)
 
-          unsupported(name) unless constant(name).delete_prefix("::") == @spec.target.name
+          unsupported(name) unless matches_target?(name)
           break
         end
       end
 
-      def custom_subject(body)
-        helpers = %i[let let! subject!]
-        body.child_nodes.compact.each do |node|
-          unsupported(node) if node.is_a?(Prism::CallNode) && helpers.include?(node.name)
-        end
-        super
-      end
-
-      def constant(node)
-        resolve(super, node)
+      def matches_target?(node)
+        constant(node)
+        BasicObject.instance_method(:equal?).bind_call(resolve_path(node.full_name), @spec.target)
       end
 
       def reject_setup(node)
@@ -73,8 +66,8 @@ module RSpecLean
       def declaration(call)
         name, types, target = super
         unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
-        unsupported(call) if target && target != @spec.target.name
-        unsupported(call) unless types.values.all? { |type| type.delete_prefix("::") == "Integer" }
+        unsupported(call) if target && !matches_target?(target)
+        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
         [name, types, target]
       end
     end
@@ -212,8 +205,8 @@ module RSpecLean
       def validate(spec)
         path, line = spec.location
         check_class(spec.target)
-        target, names = function(spec)
-        proof = declaration(spec, path, names)
+        target = function(spec)
+        proof = declaration(spec, path)
         theorem = ProofTransformer.new(spec, target).transform(proof.body)
         TypeChecker.new.check(theorem, spec)
       rescue SpecificationError => e
@@ -224,9 +217,9 @@ module RSpecLean
 
       private
 
-      def declaration(spec, path, names)
+      def declaration(spec, path)
         document = Source::SourceReader.read(path)
-        DeclarationParser.new(document.text, path).proof(spec, names)
+        DeclarationParser.new(document.text, path).proof(spec)
       end
 
       def check_class(klass)
@@ -240,9 +233,9 @@ module RSpecLean
         path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name)
         document = Source::SourceReader.read(path)
         parser = ImplementationParser.new(document.text, path)
-        names = parser.index_constants([*Environment::CORE, spec.target.name])
+        parser.check_environment
         node = parser.parse(line, spec.method_name)
-        [Transformer::FunctionTransformer.new(path).transform(node, spec), names]
+        Transformer::FunctionTransformer.new(path).transform(node, spec)
       end
     end
   end
