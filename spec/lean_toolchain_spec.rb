@@ -14,7 +14,7 @@ module FakeExecutable
   end
 end
 
-RSpec.describe LeanToolchain, ".find" do
+RSpec.describe LeanToolchain, ".find", :lean do
   include FakeExecutable
 
   it "finds lean and lake on PATH" do
@@ -44,12 +44,25 @@ RSpec.describe LeanToolchain, ".find" do
   end
 end
 
-RSpec.describe LeanToolchain, ".run" do
+RSpec.describe LeanToolchain, ".run", :lean do
+  it "terminates descendants on Windows" do
+    allow(Gem).to receive(:win_platform?).and_return(true)
+    expect(described_class).to receive(:system)
+      .with("taskkill", "/T", "/F", "/PID", "42", out: File::NULL, err: File::NULL).and_return(true)
+    described_class.kill(42)
+  end
+
+  it "kills the child before propagating an interrupt" do
+    allow(described_class).to receive(:stop).and_raise(Interrupt)
+    expect(described_class).to receive(:kill).and_call_original
+    expect { described_class.run(RbConfig.ruby, "-e", "sleep 30", chdir: Dir.pwd) }.to raise_error(Interrupt)
+  end
+
   it "kills a command that runs past its timeout and reports its stderr" do
-    script = "$stderr.puts 'waiting for lake.lock'; $stderr.flush; sleep 60"
+    script = "$stderr.puts 'waiting for lake.lock'; $stderr.flush; spawn(RbConfig.ruby, '-e', 'sleep 60'); sleep 60"
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    expect { described_class.run(RbConfig.ruby, "-e", script, chdir: Dir.pwd, timeout: 1) }
-      .to raise_error(LeanToolchain::TimeoutError, /timed out after 1s\nwaiting for lake\.lock/)
+    expect { described_class.run(RbConfig.ruby, "-e", script, chdir: Dir.pwd, timeout: 5) }
+      .to raise_error(LeanToolchain::TimeoutError, /timed out after 5s\nwaiting for lake\.lock/)
     expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 30
   end
 

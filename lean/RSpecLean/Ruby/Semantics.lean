@@ -36,6 +36,11 @@ theorem abs_nonneg (a : Int) : 0 ≤ abs a := by
   unfold abs
   split <;> omega
 
+theorem distance_eq_abs (a b : Int) :
+    choose (ge a b) (fun _ => sub a b) (fun _ => sub b a) = abs (sub a b) := by
+  simp only [choose, ge, decide_eq_true_eq, abs, sub]
+  split <;> split <;> omega
+
 theorem distance_comm (a b : Int) : abs (sub a b) = abs (sub b a) := by
   unfold abs sub
   split <;> split <;> omega
