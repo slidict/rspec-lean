@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
-require "open3"
+require_relative "support/lean_toolchain"
 
 RSpec.describe "Lean Ruby semantics" do
+  include LeanToolchain::Helpers
+
   let(:root) { File.expand_path("..", __dir__) }
   let(:values) { [-(2**100), -(2**63), -1, 0, 1, (2**63) - 1, 2**100] }
 
@@ -14,16 +16,9 @@ RSpec.describe "Lean Ruby semantics" do
     end
   end
 
-  def run_lake(*args, input: "")
-    output, errors, status = Open3.capture3("lake", *args, chdir: root, stdin_data: input)
-    expect(status).to be_success, output + errors
-    output
-  end
-
   # Finite agreement is evidence, not a proof of semantic preservation.
   it "agrees with Ruby on boundary values" do
-    paths = ENV.fetch("PATH").split(File::PATH_SEPARATOR)
-    skip "Lean is not on PATH" unless paths.any? { |dir| File.executable?(File.join(dir, "lean")) }
+    require_lean!
 
     run_lake("build")
     expressions, results = cases.transpose
