@@ -29,6 +29,22 @@ end
 RSpec.describe RSpecLean::Generator::TheoremGenerator do
   include_context "typed distance"
 
+  it "requires a witness even for a contradictory guard" do
+    impossible = ir::Binary.new(:"&&", guard, ir::Unary.new(:!, guard))
+    theorem = distance.with(obligations: [guarded.with(guard: impossible)])
+    source = described_class.new.generate(theorem)
+    expect(source).to include("RSpecLean.Ruby.reachable", "specification : Prop := obligation0 ∧ obligation1")
+  end
+
+  it "keeps Lean fixtures on LF line endings at checkout" do
+    attributes = File.read(File.expand_path("../../.gitattributes", __dir__))
+    expect(attributes.lines.map(&:chomp)).to include("*.lean text eol=lf")
+  end
+end
+
+RSpec.describe RSpecLean::Generator::TheoremGenerator do
+  include_context "typed distance"
+
   %i[distance guarded multiple].each do |name|
     it "matches the #{name} statement file" do
       theorem = name == :guarded ? distance.with(obligations: [guarded]) : public_send(name)

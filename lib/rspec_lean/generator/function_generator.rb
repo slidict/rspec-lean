@@ -7,9 +7,13 @@ module RSpecLean
     # Emit one standalone definition with its semantics dependency.
     class FunctionGenerator
       def self.binders(parameters)
+        binder_list(parameters).join(" ")
+      end
+
+      def self.binder_list(parameters)
         parameters.each_with_index.map do |param, i|
           "(v#{i} : #{ExpressionGenerator.type_name(param.type)})"
-        end.join(" ")
+        end
       end
 
       def generate(target)
