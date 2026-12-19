@@ -14,6 +14,28 @@ module LeanToolchain
   # wait silently, so every call has a limit.
   TIMEOUT = Integer(ENV.fetch("RSPEC_LEAN_TIMEOUT", "600"))
   WINDOWS_EXTENSIONS = %w[.COM .EXE .BAT .CMD].freeze
+  # Lean source text that leaves a proof unchecked: holes, native evaluation,
+  # declarations the kernel trusts, and debug options such as debug.skipKernelTC.
+  SOURCE_HOLES = /\b(?:sorry|sorryAx|axiom|admit|extern|implemented_by|unsafe|opaque|native_decide|native|
+                  ofReduceBool|ofReduceNat|skipKernelTC)\b|\bdebug\./x
+  # Lake settings that pass options to Lean or load native code into it.
+  CONFIG_HOLES = /\b(?:leanOptions|moreLeanArgs|weakLeanArgs|moreServerOptions|moreServerArgs|plugins|
+                  loadDynlibs|dynlibs|skipKernelTC)\b|\bdebug\./x
+  # Prints each declaration of the listed modules with the axioms it uses, one
+  # `name<TAB>axiom,axiom` line each. It runs the check `#print axioms` performs
+  # (Lean.collectAxioms), which also reaches private declarations that
+  # `#print axioms` cannot name.
+  AXIOMS_SCRIPT = <<~LEAN
+    open Lean Elab Command
+    #eval show CommandElabM Unit from do
+      let env ← getEnv
+      let modules : List Name := [%<modules>s]
+      for (name, _) in env.constants.toList do
+        if let some idx := env.getModuleIdxFor? name then
+          if modules.contains env.header.moduleNames[idx.toNat]! then
+            let axioms ← liftCoreM (collectAxioms name)
+            IO.println s!"{name}\\t{",".intercalate (axioms.toList.map toString)}"
+  LEAN
 
   # Raised when a command runs past its timeout. The message carries its stderr.
   class TimeoutError < StandardError; end
@@ -27,20 +49,22 @@ module LeanToolchain
   # The full path of an executable on PATH, or nil. On Windows the name is
   # tried with each PATHEXT extension, as the shell does.
   def find(command, path: ENV.fetch("PATH", ""), pathext: ENV.fetch("PATHEXT", ""), windows: Gem.win_platform?)
-    separator = windows ? ";" : File::PATH_SEPARATOR
-    names = windows ? extensions(pathext).flat_map { |ext| [command + ext, command + ext.downcase] }.uniq : [command]
-    path.split(separator).reject(&:empty?).each do |dir|
-      names.each do |name|
-        candidate = File.join(dir, name)
-        return candidate if File.file?(candidate) && File.executable?(candidate)
-      end
+    names = windows ? windows_names(command, pathext) : [command]
+    directories(path, windows).each do |dir|
+      found = names.map { |name| File.join(dir, name) }.find { |file| File.file?(file) && File.executable?(file) }
+      return found if found
     end
     nil
   end
 
-  def extensions(pathext)
-    list = pathext.split(";").reject(&:empty?)
-    list.empty? ? WINDOWS_EXTENSIONS : list
+  def directories(path, windows)
+    path.split(windows ? ";" : File::PATH_SEPARATOR).reject(&:empty?)
+  end
+
+  def windows_names(command, pathext)
+    extensions = pathext.split(";").reject(&:empty?)
+    extensions = WINDOWS_EXTENSIONS if extensions.empty?
+    extensions.flat_map { |ext| [command + ext, command + ext.downcase] }.uniq
   end
 
   # The toolchain commands that are not on PATH.
@@ -51,17 +75,24 @@ module LeanToolchain
   # Runs a command and returns [stdout, stderr, status]. On timeout the whole
   # process group is killed and TimeoutError is raised with the command's stderr.
   def run(*command, chdir:, input: "", timeout: TIMEOUT)
-    group = Gem.win_platform? ? { new_pgroup: true } : { pgroup: true }
-    Open3.popen3(*command, chdir: chdir, **group) do |stdin, stdout, stderr, wait|
+    Open3.popen3(*command, chdir: chdir, **process_group) do |stdin, stdout, stderr, wait|
       readers = [stdout, stderr].map { |io| Thread.new { io.read } }
       write_input(stdin, input)
-      unless wait.join(timeout)
-        kill(wait.pid)
-        wait.join
-        raise TimeoutError, "#{command.join(' ')} timed out after #{timeout}s\n#{readers[1].value}"
-      end
+      stop(wait, timeout, command, readers[1])
       [readers[0].value, readers[1].value, wait.value]
     end
+  end
+
+  def process_group
+    Gem.win_platform? ? { new_pgroup: true } : { pgroup: true }
+  end
+
+  def stop(wait, timeout, command, errors)
+    return if wait.join(timeout)
+
+    kill(wait.pid)
+    wait.join
+    raise TimeoutError, "#{command.join(' ')} timed out after #{timeout}s\n#{errors.value}"
   end
 
   def write_input(stdin, input)
@@ -76,6 +107,26 @@ module LeanToolchain
     Process.kill("KILL", Gem.win_platform? ? pid : -pid)
   rescue Errno::ESRCH
     nil
+  end
+
+  # The Lean module names of the .lean files under dir (relative to the `lean` source root).
+  def modules(root, dir)
+    Dir.glob("#{dir}/**/*.lean", base: File.join(root, "lean")).sort
+       .map { |file| file.delete_suffix(".lean").tr("/", ".") }
+  end
+
+  # Lean source for AXIOMS_SCRIPT over the given modules.
+  def axioms_script(modules)
+    names = modules.map { |name| "`#{name}" }.join(", ")
+    ["import Lean", *modules.map { |name| "import #{name}" }, format(AXIOMS_SCRIPT, modules: names)].join("\n")
+  end
+
+  # Parses the output of axioms_script into { declaration => [axiom, ...] }.
+  def parse_axioms(output)
+    output.lines(chomp: true).to_h do |line|
+      name, used = line.split("\t", 2)
+      [name, used.to_s.split(",")]
+    end
   end
 
   # Included in example groups that need Lean.

@@ -4,13 +4,18 @@ require "rbconfig"
 require "tmpdir"
 require_relative "support/lean_toolchain"
 
-RSpec.describe LeanToolchain do
+# Creates an empty executable file for PATH lookups.
+module FakeExecutable
   def executable(dir, name)
     path = File.join(dir, name)
     File.write(path, "#!/bin/sh\n")
     File.chmod(0o755, path)
     path
   end
+end
+
+RSpec.describe LeanToolchain, ".find" do
+  include FakeExecutable
 
   it "finds lean and lake on PATH" do
     Dir.mktmpdir do |dir|
@@ -37,7 +42,9 @@ RSpec.describe LeanToolchain do
       expect(described_class.find("lake", path: dir, pathext: ".BAT", windows: true)).to be_nil
     end
   end
+end
 
+RSpec.describe LeanToolchain, ".run" do
   it "kills a command that runs past its timeout and reports its stderr" do
     script = "$stderr.puts 'waiting for lake.lock'; $stderr.flush; sleep 60"
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
