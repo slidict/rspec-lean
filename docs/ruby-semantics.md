@@ -37,5 +37,7 @@ and with Lean they check that every declaration under `lean/RSpecLean/Ruby/`
 uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`
 (the check `#print axioms` performs). The Lean specs skip when `lean` or
 `lake` is absent from PATH, and fail instead when `RSPEC_LEAN_REQUIRE_LEAN=1`
-is set, as in CI. Finite agreement provides evidence only. It
+is set. CI sets it in the `lean` job, which runs the full `bundle exec rspec`
+and `bundle exec rake test` with the pinned toolchain on PATH; the `test`
+job has no Lean, so the Lean specs skip there. Finite agreement provides evidence only. It
 cannot prove that translating Ruby programs preserves their meaning.
