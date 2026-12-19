@@ -14,14 +14,15 @@ gem home. It runs outside the checkout without Bundler and checks that the gem
 list contains the selected framework and omits the other framework. Requiring
 the other adapter must raise `LoadError`. The script installs the latest
 compatible releases for missing dependencies, can use compatible Ruby default
-gems, and prints dependency versions. Set `GEM_SOURCE` to use a different gem
-source. The script removes its temporary project and gem home on exit.
+gems, and prints dependency versions. The script removes its temporary project
+and gem home on exit.
 
 Put the Lean version pinned in [lean-toolchain](../lean-toolchain) on `PATH` to
 run the proof checks. Without Lean, the script runs the install, dependency
 and ordinary test checks and reports a skip. Set `RSPEC_LEAN_REQUIRE_LEAN=1`
 to make missing Lean an error. Set `RSPEC_LEAN_TIMEOUT` to override the
-per-proof timeout in seconds. CI requires Lean and uses 180 seconds.
+per-proof timeout in seconds, including fractional values. CI requires Lean and
+uses 180 seconds.
 
 ## Calculator
 

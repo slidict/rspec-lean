@@ -15,7 +15,7 @@ module InstalledGemScript
   GEM_STUB = <<~SH
     #!/bin/sh
     case "$1" in
-      install) exit 0 ;;
+      install) mkdir "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec" ;;
       list) printf '%%s\\n' %s ;;
       *) exit 2 ;;
     esac
@@ -24,9 +24,18 @@ module InstalledGemScript
   RUBY_STUB = <<~SH.freeze
     #!/bin/sh
     case "$1" in
-      cases.rb) printf '%s\\n' '  16 runs; 16 assertions, 0 failures, 0 errors, 0 skips' ;;
+      cases.rb) printf '%s\\n' '  16 runs, 16 assertions, 0 failures, 0 errors, 0 skips' ;;
       proof.rb) printf '%s\\n' '1 run, 1 assertion, 0 failures, 0 errors, 0 skips' ;;
       *) exec #{Shellwords.escape(RbConfig.ruby)} "$@" ;;
+    esac
+  SH
+
+  RSPEC_STUB = <<~SH
+    #!/bin/sh
+    case "$3" in
+      cases.rb) printf '%s\\n' '  16 examples, 0 failures' ;;
+      proof.rb) printf '%s\\n' '1 example, 0 failures' ;;
+      *) exit 2 ;;
     esac
   SH
 
@@ -37,28 +46,30 @@ module InstalledGemScript
     end
   end
 
-  def run_stubbed(required: nil, other_framework: false, lean: false)
+  def run_stubbed(name: "minitest-lean", required: nil, other_framework: false, lean: false)
     Dir.mktmpdir do |dir|
       stage_checkout(dir)
       FileUtils.mkdir_p(File.join(dir, "pkg"))
-      FileUtils.touch(File.join(dir, "pkg/minitest-lean-#{RSpecLean::VERSION}.gem"))
+      FileUtils.touch(File.join(dir, "pkg/#{name}-#{RSpecLean::VERSION}.gem"))
       bin = File.join(dir, "bin")
-      make_stub_path(bin, other_framework:)
+      make_stub_path(bin, name, other_framework:)
       File.write(File.join(bin, "lean"), "#!/bin/sh\nexit 1\n", perm: 0o700) if lean
       env = { "PATH" => bin, "RSPEC_LEAN_REQUIRE_LEAN" => required }
-      Open3.capture3(env, File.join(bin, "sh"), File.join(dir, SCRIPT), "minitest-lean")
+      Open3.capture3(env, File.join(bin, "sh"), File.join(dir, SCRIPT), name)
     end
   end
 
-  def make_stub_path(bin, other_framework:)
+  def make_stub_path(bin, name, other_framework:)
     FileUtils.mkdir_p(bin)
     %w[sh env dirname mktemp mkdir cat grep rm cp tail].each do |command|
       FileUtils.ln_s(LeanToolchain.find(command), File.join(bin, command))
     end
-    gems = ["minitest-lean (#{RSpecLean::VERSION})", "minitest (6.1.0)", "prism (1.9.0)"]
-    gems << "rspec-core (3.13.7)" if other_framework
+    frameworks = ["minitest (6.1.0)", "rspec-core (3.13.7)"]
+    frameworks.reverse! if name == "rspec-lean"
+    gems = ["#{name} (#{RSpecLean::VERSION})", "prism (1.9.0)", *frameworks.take(other_framework ? 2 : 1)]
     File.write(File.join(bin, "gem"), format(GEM_STUB, Shellwords.join(gems)), perm: 0o700)
     File.write(File.join(bin, "ruby"), RUBY_STUB, perm: 0o700)
+    File.write(File.join(bin, "rspec"), RSPEC_STUB, perm: 0o700)
   end
 end
 
@@ -91,6 +102,12 @@ RSpec.describe "scripts/check-installed-gems.sh without Lean" do
     expect(out).to include("minitest (6.1.0)", "prism (1.9.0)", "passes all 16 cases", "skipped: lean not found")
   end
 
+  it "runs the ordinary RSpec cases and skips the proof" do
+    out, err, status = run_stubbed(name: "rspec-lean")
+    expect(status).to be_success, err
+    expect(out).to include("rspec-core (3.13.7)", "prism (1.9.0)", "passes all 16 cases", "skipped: lean not found")
+  end
+
   it "fails when Lean is required" do
     out, err, status = run_stubbed(required: "1")
     expect(status.exitstatus).to eq(1)
@@ -108,6 +125,12 @@ RSpec.describe "scripts/check-installed-gems.sh failure checks" do
     expect(err).to include("rspec-core is present in the gem list")
   end
 
+  it "fails when the RSpec gem home also contains Minitest" do
+    _, err, status = run_stubbed(name: "rspec-lean", other_framework: true)
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("minitest is present in the gem list")
+  end
+
   it "fails when the violating implementation unexpectedly passes the proof" do
     out, err, status = run_stubbed(lean: true)
     expect(status.exitstatus).to eq(1)
@@ -119,8 +142,9 @@ end
 RSpec.describe "the installed gem examples in the guide" do
   it "documents the same Ruby blocks the script writes" do
     root = InstalledGemScript::ROOT
-    guide = File.read(File.join(root, "docs/installing-built-gems.md")).scan(/^```ruby\s*\n(.*?)^```$/m).flatten
-    script = File.read(File.join(root, InstalledGemScript::SCRIPT)).scan(/<<'RUBY'\n(.*?)^RUBY$/m).flatten
+    guide = File.read(File.join(root, "docs/installing-built-gems.md")).delete("\r")
+    guide = guide.scan(/^```ruby\s*\n(.*?)^```$/m).flatten
+    script = File.read(File.join(root, InstalledGemScript::SCRIPT)).delete("\r").scan(/<<'RUBY'\n(.*?)^RUBY$/m).flatten
     normalize = ->(blocks) { blocks.map { |block| block.lines.map(&:rstrip).join("\n").strip } }
 
     expect(script).not_to be_empty

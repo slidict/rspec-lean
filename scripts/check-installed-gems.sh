@@ -18,7 +18,7 @@ fail_with_output() {
 
 [ "$#" -eq 1 ] || usage
 name=$1
-separator='[,;[:space:]]+'
+separator=',[ ]+'
 case "$name" in
   rspec-lean)
     framework=rspec-core
@@ -33,7 +33,7 @@ case "$name" in
     framework=minitest
     other=rspec-core
     other_adapter=rspec/lean
-    no_errors="${separator}0 errors${separator}0 skips([[:space:][:punct:]]|$)"
+    no_errors="${separator}0 errors${separator}0 skips[[:space:]]*$"
     cases_pass="^[[:space:]]*16 runs${separator}16 assertions${separator}0 failures$no_errors"
     proof_pass="^[[:space:]]*1 runs?${separator}1 assertions?${separator}0 failures$no_errors"
     proof_fail="^[[:space:]]*1 runs?${separator}[0-9]+ assertions?${separator}1 failures?$no_errors"
@@ -42,7 +42,7 @@ case "$name" in
 esac
 
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P) || fail "cannot find the repository"
-work=$(env -i PATH="$PATH" mktemp -d) || fail "cannot create a temporary directory"
+work=$(env -i PATH="$PATH" ${TMPDIR+"TMPDIR=$TMPDIR"} mktemp -d) || fail "cannot create a temporary directory"
 trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
 run_home=${HOME:-$work}
@@ -55,8 +55,7 @@ isolated() {
     ${http_proxy+"http_proxy=$http_proxy"} ${https_proxy+"https_proxy=$https_proxy"} ${no_proxy+"no_proxy=$no_proxy"} \
     ${HTTP_PROXY+"HTTP_PROXY=$HTTP_PROXY"} ${HTTPS_PROXY+"HTTPS_PROXY=$HTTPS_PROXY"} ${NO_PROXY+"NO_PROXY=$NO_PROXY"} \
     ${SSL_CERT_FILE+"SSL_CERT_FILE=$SSL_CERT_FILE"} ${SSL_CERT_DIR+"SSL_CERT_DIR=$SSL_CERT_DIR"} \
-    ${GEM_SOURCE+"GEM_SOURCE=$GEM_SOURCE"} ${TMPDIR+"TMPDIR=$TMPDIR"} \
-    ${RSPEC_LEAN_TIMEOUT:+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
+    ${TMPDIR+"TMPDIR=$TMPDIR"} ${RSPEC_LEAN_TIMEOUT+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
 }
 
 version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
@@ -64,8 +63,7 @@ version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
 package="pkg/$name-$version.gem"
 [ -f "$root/$package" ] || fail "missing $package; run bundle exec rake build first"
 
-if ! output=$(isolated gem install --norc --no-document \
-    ${GEM_SOURCE:+--clear-sources} ${GEM_SOURCE:+--source="$GEM_SOURCE"} "$root/$package" 2>&1); then
+if ! output=$(isolated gem install --norc --no-document "$root/$package" 2>&1); then
   fail "installing $name failed: $(printf '%s' "$output" | tr '\n' ' ')"
 fi
 printf 'ok: installed %s in a clean gem home\n' "$name"
