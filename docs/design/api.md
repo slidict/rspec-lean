@@ -1,7 +1,7 @@
 # Public API design
 
-A proof declares a property over every value of each input type. This stage checks
-declarations and records source locations. Parsing and Lean verification come later.
+A proof declares a property over every value of each input type. The default
+verifier checks it with Lean.
 
 ## Shared architecture
 
@@ -15,6 +15,18 @@ never executes the block or samples inputs.
 `RSpecLean::Outcome` evaluates the declaration through `RSpecLean.verify`.
 A callable set via `RSpecLean.configure { |config| config.verifier = verifier }`
 receives the specification and returns an `RSpecLean::Result`.
+
+The default verifier is `RSpecLean::Verifier`. It resolves the method and reads
+its source, parses it with Prism, transforms it to IR, type-checks it, generates
+the Lean statements and proves the obligations with `RSpecLean::Prover::Runner`
+(see [Integer proofs](../prover.md)). `config.lean` names the Lean executable
+(default `lean` on PATH) and `config.timeout` limits each Lean run in seconds
+(default 10). Only the prover starts processes or writes temporary files.
+
+Both gems ship `lib/rspec_lean`. `require "rspec_lean"` loads neither framework.
+`require "rspec/lean"` loads RSpec and `rspec_lean/adapters/rspec`;
+`require "minitest/lean"` loads Minitest and `rspec_lean/adapters/minitest`.
+Each entry point checks that its version matches the shared code first.
 
 ## Public API for RSpec and Minitest
 
@@ -137,6 +149,8 @@ both branches and equality.
 The single distance expectation covers all integer pairs. Adding
 `return 0 if a == 1_000_000 && b == 0` at the start of `distance` passes
 all 16 cases but must never prove. The correct distance there is 1,000,000.
+An early `return` is outside the supported subset, so that version is
+`unsupported`. Written as a conditional expression, the same trap is `unproved`.
 
 ## Verification statuses
 
@@ -154,10 +168,22 @@ than `RSpecLean::Result`, or a `StandardError` from the verifier raises
 `cause` when the verifier raises.
 
 Failures include the verifier message and use an RSpec expectation failure or
-`Minitest::Assertion`. Only `proved` passes. The default verifier returns
-`unsupported` with “Lean verification is not implemented yet”. This fails the
-test without skipping it. Non-Integer declarations are accepted but yield
-`unsupported` before calling the verifier.
+`Minitest::Assertion`. Only `proved` passes. Non-Integer declarations are
+accepted but yield `unsupported` before calling the verifier.
+
+The default verifier maps its stages to these statuses:
+
+- Source outside the supported subset gives `unsupported` with the reason and
+  its location (`file`, line and, when known, column).
+- A failed Lean proof gives `unproved` with Lean's error. It gives
+  `counterexample` only when Lean itself refutes the proposition.
+- A missing Lean executable, a timeout or a crash gives `error` with `reason`
+  `:lean_unavailable`, `:timeout` or `:crashed`. A failed axiom audit gives
+  `error` with `:forbidden`.
+
+An `error` raises `RSpecLean::VerificationError`. Minitest reports it as an
+error. RSpec has no separate error status for examples, so it reports a
+failed example whose exception is `RSpecLean::VerificationError`.
 
 ## Supported Ruby subset
 
@@ -203,8 +229,8 @@ report its result honestly.
 
 ## Staged expansion plan
 
-1. Record declarations, validate signatures and map results in both frameworks.
-2. Parse method and block source, reject unsupported constructs and check core methods.
-3. Translate obligations and guard satisfiability checks to Lean and check proofs.
+1. Record declarations, validate signatures and map results in both frameworks. Done.
+2. Parse method and block source, reject unsupported constructs and check core methods. Done.
+3. Translate obligations and guard satisfiability checks to Lean and check proofs. Done.
 4. Extend the same natural syntax to String values, interpolation, `nil` returns
    and `between?`. All four are outside the initial subset.
