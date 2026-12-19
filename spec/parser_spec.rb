@@ -19,7 +19,7 @@ RSpec.describe RSpecLean::Parser::RubyParser do
   end
 
   ["def m(", "def self.m; end", "class << self; def m; end; end", "def other; end",
-   "def m; end; def m; end"].each do |code|
+   "def m; end; class_eval('def m; end')", "def m; end; def m; end"].each do |code|
     it "rejects #{code}" do
       expect { described_class.new(code, "test.rb").parse(1, :m) }
         .to raise_error(RSpecLean::SpecificationError, /test.rb:1/)
@@ -126,5 +126,89 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "custom subjects" do
   it "ignores a sibling group's subject" do
     code = "describe(Calc) { context('other') { subject { OtherCalc.new } }; #{proof} }"
     expect { parse(code) }.not_to raise_error
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "receiver identity" do
+  include_context "proof strings"
+
+  %w[subject described_class.new].each do |receiver|
+    it "rejects #{receiver} in Minitest" do
+      code = "assert_proof(Integer, :m, a: Integer) { |a| assert(#{receiver}.m(a)) }"
+      expect { parse(code) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "lexical resolution" do
+  include_context "proof strings"
+
+  def billing_proof(receiver)
+    code = "module Billing; RSpec.describe ::Calculator do " \
+           "prove(:m) { assert(#{receiver}.new.m) }; end; end"
+    described_class.new(code, "proof.rb").parse(1, target_name: "Calculator", method_parameters: [])
+  end
+
+  before do
+    stub_const("Calculator", Class.new)
+    stub_const("Billing", Module.new)
+    stub_const("Billing::Calculator", Class.new)
+  end
+
+  it "rejects lexical shadowing" do
+    expect { billing_proof("Calculator") }.to raise_error(RSpecLean::SpecificationError)
+  end
+
+  it "accepts an absolute constant and a lexical alias for the target" do
+    stub_const("Billing::Alias", Calculator)
+    expect { billing_proof("::Calculator") }.not_to raise_error
+    expect { billing_proof("Alias") }.not_to raise_error
+  end
+
+  it "resolves the Minitest declaration and receiver separately" do
+    code = "module Billing; assert_proof(::Calculator, :m) { assert(Calculator.new.m) }; end"
+    expect { parse(code, 1, []) }.to raise_error(RSpecLean::SpecificationError)
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "group definition" do
+  include_context "proof strings"
+
+  let(:proof) { "prove(:m, a: Integer) { |a| assert(subject.m(a)) }" }
+
+  ["subject! { other }", "let(:subject) { other }", "let!(:subject) { other }",
+   "let(:described_class) { Other }", "let!(:described_class) { Other }",
+   "def subject = other", "def described_class = Other", "define_method(:subject) { other }",
+   "include_context 'x'", "include_examples 'x'", "it_behaves_like 'x'",
+   "[Other].each { |k| subject { k.new } }", "class_exec { subject { other } }",
+   "it(subject { other }) { nil }", "send(:subject) { other }", "include Helpers"].each do |setup|
+    it "rejects #{setup}" do
+      expect { parse("describe(Calc) { #{proof}; #{setup} }") }
+        .to raise_error(RSpecLean::SpecificationError, /custom subject/)
+    end
+  end
+
+  %w[shared_examples shared_examples_for shared_context include_context it_behaves_like
+     include_examples feature custom_group].each do |group|
+    it "rejects proofs inside #{group}" do
+      expect { parse("#{group}('x') { #{proof} }") }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "group configuration" do
+  include_context "proof strings"
+
+  let(:proof) { "prove(:m, a: Integer) { |a| assert(subject.m(a)) }" }
+
+  it "rejects group aliases and configured modules" do
+    ["alias_example_group_to :scenario", "include Helpers"].each do |config|
+      expect { parse("RSpec.configure { |c| c.#{config} }; describe(Calc) { #{proof} }") }
+        .to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+
+  it "ignores deferred example and hook bodies" do
+    expect { parse("describe(Calc) { it { subject }; before { subject }; #{proof} }") }.not_to raise_error
   end
 end

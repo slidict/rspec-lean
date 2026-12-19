@@ -8,6 +8,7 @@ RSpec.describe "RSpecLean isolation" do
     root = File.expand_path("../..", __dir__)
     script = <<~RUBY
       require "rspec_lean"
+      abort("Prism loaded") if defined?(Prism)
       abort("RSpec::Core loaded") if defined?(RSpec::Core)
       abort("Minitest loaded") if defined?(Minitest)
       puts RSpecLean::Result::STATUSES.join(",")
