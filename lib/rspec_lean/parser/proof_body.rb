@@ -114,15 +114,6 @@ module RSpecLean
         else unsupported(node)
         end
       end
-
-      def instance?(node)
-        case shape(node)
-        in [nil, :subject] then true
-        in [Prism::CallNode => receiver, :new] then shape(receiver) == [nil, :described_class]
-        in [Prism::Node => receiver, :new] then constant(receiver) == @target
-        else false
-        end
-      end
     end
   end
 end

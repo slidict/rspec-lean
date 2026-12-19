@@ -10,6 +10,7 @@ RSpec.describe RSpecLean::Source::MethodResolver do
 
   %i[distance max absolute].each do |name|
     it "matches the method and both declarations for #{name}" do
+      stub_const("CalculatorProofTest", Class.new)
       path, line = resolver.resolve(Calculator, name)
       file = reader.read(path)
       definition = RSpecLean::Parser::RubyParser.new(file.text, file.path).parse(line, name)
@@ -68,5 +69,23 @@ RSpec.describe "Captured proof source" do
     parser = RSpecLean::Parser::SpecificationParser.new(document.text, path)
     expect { parser.parse(line, method_parameters: [:a]) }
       .to raise_error(RSpecLean::SpecificationError, /unsupported call_node raise/)
+  end
+end
+
+RSpec.describe RSpecLean::Source::MethodResolver, "source identity" do
+  it "rejects a string eval with the exact file, line and span of a real definition" do
+    target = Class.new do
+      def value = 1
+    end
+    _, line = target.instance_method(:value).source_location
+    target.class_eval("      def value = 2", __FILE__, line)
+    expect { described_class.new.resolve(target, :value) }.to raise_error(RSpecLean::SpecificationError)
+  end
+
+  it "rejects a same-line define_method replacement" do
+    target = Class.new do
+      def value = 1; define_method(:value) { 2 } # rubocop:disable Style/Semicolon
+    end
+    expect { described_class.new.resolve(target, :value) }.to raise_error(RSpecLean::SpecificationError)
   end
 end
