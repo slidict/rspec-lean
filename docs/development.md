@@ -59,3 +59,25 @@ Because a separate core gem was rejected, future shared Functional Core and Impe
 
 - **Distribution boundary**: Each gemspec's `spec.files` list must explicitly include the shared core/shell files alongside its own adapter files, while excluding the other framework's adapter (`lib/minitest/` excluded from `rspec-lean`; `lib/rspec/` excluded from `minitest-lean`). Placing shared code under a dedicated namespace outside `lib/rspec/` and `lib/minitest/` keeps packaging rules simple and prevents adapter leakage. `spec/gemspecs_spec.rb` enforces runtime dependency isolation between the two frameworks.
 - **Version alignment**. Both gems and their shared code use one version. The bump workflow calculates it from `lib/rspec/lean/version.rb` and updates all three version files together. Each adapter rejects mismatched shared code at load time. Release tags remain `v<version>` for rspec-lean and `minitest-lean-v<version>` for minitest-lean.
+
+## Releases
+
+Each push to `main` refreshes the **Unreleased** draft. Release Drafter groups
+merged PRs by Conventional Commit title and the `dependencies` label. Only
+published `v<version>` releases, not prereleases, set the starting point for
+rspec-lean notes. Before the first GitHub Release, comparisons start at the
+previous rspec-lean tag.
+
+After approval in the `release` environment, the workflow pushes the tag,
+publishes rspec-lean to RubyGems.org, then publishes the notes for that tag.
+The notes compare with the previous `v<version>` tag, and only the newest
+version becomes the Latest release. The publication job refreshes the notes
+even if the draft job failed or was cancelled.
+
+While a tag has no published release, draft jobs leave the shared draft
+alone. A draft job that started earlier can still turn the just-published
+release back into a draft, so the publication job waits for running draft
+jobs and then checks that the release is still published. If that check or
+publication fails, rerun the failed jobs of the original workflow at the
+tagged commit. It skips an already published gem or GitHub Release.
+Manual minitest-lean releases use separate tags and leave these notes alone.
