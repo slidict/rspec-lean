@@ -20,10 +20,11 @@ fi
 rspec_lean=$(bash "$here/rubygems-version-published.sh" rspec-lean "$version")
 minitest_lean=$(bash "$here/rubygems-version-published.sh" minitest-lean "$version")
 
-# An annotated tag lists its commit on the ^{} line, after the tag object.
+# An annotated tag also lists its commit on the ^{} line. Prefer that line
+# whatever the order of the listing.
 ref="refs/tags/v$version"
 listing=$(git ls-remote origin "$ref" "$ref^{}")
-tag_commit=$(printf '%s\n' "$listing" | awk 'NF { sha = $1 } END { print sha }')
+tag_commit=$(awk -v peeled="$ref^{}" 'NF { if ($2 == peeled) commit = $1; else if (commit == "") plain = $1 } END { print (commit != "" ? commit : plain) }' <<< "$listing")
 
 RELEASE_SHA=$1 TAG_COMMIT=$tag_commit VERSION=$version \
   RSPEC_LEAN_PUBLISHED=$rspec_lean MINITEST_LEAN_PUBLISHED=$minitest_lean \

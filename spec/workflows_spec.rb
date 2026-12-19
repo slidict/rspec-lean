@@ -47,7 +47,7 @@ RSpec.describe "release.yml publishing" do
 
   it "publishes each gem through trusted publishing only when the plan says so" do
     %w[rspec-lean minitest-lean].each do |gem|
-      push = steps.find { |step| step["run"] == %(gem push "#{gem}-$VERSION.gem") }
+      push = steps.find { |step| step["run"] == %(bash scripts/push-gem.sh #{gem} "$VERSION") }
       credentials = steps[steps.index(push) - 1]
       expect([push["if"], credentials["if"]]).to all(eq("steps.plan.outputs.publish_#{gem.tr('-', '_')} == 'true'"))
       expect(credentials["uses"]).to start_with("rubygems/configure-rubygems-credentials@")
@@ -66,16 +66,16 @@ RSpec.describe "release.yml Lean gate" do
   let(:test_job) { jobs.fetch("test") }
   let(:steps) { test_job.fetch("steps") }
 
-  it "installs the pinned Lean and runs both suites with Lean required, as ci.yml's lean job does" do
-    install = steps.find { |step| step["name"] == "Install Lean" }
-    test = steps.find { |step| step["name"] == "Test both gems" }
+  it "installs the pinned Lean and runs what ci.yml's lean job runs, with Lean required" do
     lean = Workflows.jobs("ci.yml").fetch("lean")
-    ci_install = lean.fetch("steps").find { |step| step["name"] == "Install Lean" }
+    install = steps.find { |step| step["name"] == "Install Lean" }
+    ci_steps = lean.fetch("steps")
+    ci_install = ci_steps.find { |step| step["name"] == "Install Lean" }
     expect(install.slice("env", "run")).to eq(ci_install.slice("env", "run"))
-    expect(test["env"]).to eq("RSPEC_LEAN_REQUIRE_LEAN" => "1")
-    expect(test["run"]).to include("lean --version", "lake build", "bundle exec rspec", "bundle exec rake test")
-    expect(steps.index(install)).to be < steps.index(test)
+    expect(test_job["env"]).to eq(lean["env"])
+    expect(test_job["env"]).to include("RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
     expect(test_job["timeout-minutes"]).to eq(lean["timeout-minutes"])
+    expect(steps.drop(steps.index(install) + 1)).to eq(ci_steps.drop(ci_steps.index(ci_install) + 1))
   end
 
   it "runs Lean and the tests in a read-only job with no environment, before the release job" do
@@ -83,6 +83,31 @@ RSpec.describe "release.yml Lean gate" do
                                 "permissions" => { "contents" => "read" })
     expect(test_job).not_to include("environment")
     expect(jobs.fetch("release")["needs"]).to eq(%w[check test])
+  end
+end
+
+RSpec.describe "release.yml Lean gate steps" do
+  it "builds with --wfail and runs both suites and both proof examples" do
+    script = Workflows.runs(Workflows.jobs("release.yml").fetch("test"))
+    expect(script).to include("lake build --wfail", "bundle exec rspec\n", "bundle exec rake test",
+                              "bundle exec rspec examples/spec/calculator_proof_spec.rb",
+                              "bundle exec ruby -Ilib examples/test/calculator_proof_test.rb")
+  end
+end
+
+RSpec.describe "release.yml Ruby for the release checks" do
+  let(:jobs) { Workflows.jobs("release.yml") }
+
+  %w[check release].each do |name|
+    it "runs the #{name} job's release check on the pinned Ruby, after ruby/setup-ruby" do
+      steps = jobs.fetch(name).fetch("steps")
+      ruby = steps.index { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
+      check = steps.index { |step| step["run"]&.include?("scripts/release-check.sh") }
+      expect([ruby, check]).to all(be_an(Integer))
+      expect(ruby).to be < check
+      expect(steps[ruby]["if"]).to be_nil
+      expect(steps[ruby].dig("with", "ruby-version")).to eq("4.0")
+    end
   end
 end
 

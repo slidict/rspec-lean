@@ -8,7 +8,8 @@ name: Release
 # or test code, build both gems and publish them. Both gems share one tag,
 # v<version>, on the release commit. The workflow pushes the tag before
 # publishing, then publishes each unpublished gem, so a re-run after a partial
-# success publishes only what is missing.
+# success publishes only what is missing. A push to main whose tag is on another
+# commit releases nothing and warns.
 # After a release, or when the tag is already on this commit, the draft release
 # notes are published for that tag. They cover both gems.
 # RubyGems.org trusts this file name and the `release` environment for both
@@ -39,6 +40,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The check scripts run on the pinned Ruby, not the runner's.
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: false
+          ruby-version: "4.0" # keep in the CI matrix
       - name: Check what to release
         id: plan
         run: |
@@ -63,6 +69,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read # check out the code to test it
+    # The same environment as ci.yml's lean job.
+    env:
+      RSPEC_LEAN_TIMEOUT: "180"
+      RSPEC_LEAN_REQUIRE_LEAN: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,16 +98,16 @@ jobs:
           "$ELAN_HOME/bin/elan" default "$toolchain"
           lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
           dirname "$lean_bin" >> "$GITHUB_PATH"
-      # The full suites with Lean: a missing Lean fails instead of skipping.
-      - name: Test both gems
-        env:
-          RSPEC_LEAN_REQUIRE_LEAN: "1"
-        run: |
-          set -euo pipefail
-          lean --version
-          lake build
-          bundle exec rspec
-          bundle exec rake test
+      # The same steps as ci.yml's lean job after the install: the full suites
+      # and the proof examples with Lean. A missing Lean fails instead of skipping.
+      - run: lean --version
+      - run: lake --version
+      - run: lake build --wfail
+        timeout-minutes: 10
+      - run: bundle exec rspec
+      - run: bundle exec rake test
+      - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
 
   # Builds from its own checkout of the same commit; nothing comes from the
   # test job but its success.
@@ -119,6 +129,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # gem build needs no bundle. No bundler cache, so nothing the test job
+      # could have written to a cache reaches the build. The recheck runs on
+      # the same pinned Ruby.
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: false
+          ruby-version: "4.0" # keep in the CI matrix
       # Decide again after the approval: an earlier run may have published since.
       - name: Recheck what to release
         id: plan
@@ -127,13 +144,6 @@ jobs:
           plan=$(bash scripts/release-check.sh "$GITHUB_SHA")
           echo "$plan" >> "$GITHUB_OUTPUT"
           echo "$plan"
-      # gem build needs no bundle. No bundler cache, so nothing the test job
-      # could have written to a cache reaches the build.
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        if: steps.plan.outputs.needed == 'true'
-        with:
-          bundler-cache: false
-          ruby-version: "4.0" # keep in the CI matrix
       - name: Build both gems
         if: steps.plan.outputs.needed == 'true'
         run: |
@@ -186,7 +196,7 @@ jobs:
         if: steps.plan.outputs.publish_rspec_lean == 'true'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-        run: gem push "rspec-lean-$VERSION.gem"
+        run: bash scripts/push-gem.sh rspec-lean "$VERSION"
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         if: steps.plan.outputs.publish_minitest_lean == 'true'
         with:
@@ -195,7 +205,7 @@ jobs:
         if: steps.plan.outputs.publish_minitest_lean == 'true'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-        run: gem push "minitest-lean-$VERSION.gem"
+        run: bash scripts/push-gem.sh minitest-lean "$VERSION"
 
   draft:
     if: github.event_name == 'push'

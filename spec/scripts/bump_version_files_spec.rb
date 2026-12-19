@@ -46,3 +46,24 @@ RSpec.describe "scripts/bump-version-files.sh with CRLF files" do
     end
   end
 end
+
+RSpec.describe "scripts/bump-version-files.sh with unusual files" do
+  include ReleaseScriptHelpers
+
+  it "succeeds when Gemfile.lock is far larger than a pipe buffer" do
+    Dir.mktmpdir do |dir|
+      stage_bump(dir)
+      File.write(File.join(dir, "Gemfile.lock"), "# #{'x' * 100}\n" * 5_000, mode: "a")
+      _, err, status = ReleaseScripts.run("bump-version-files.sh", RSpecLean::VERSION, "9.8.7", chdir: dir)
+      expect(status).to be_success, err
+    end
+  end
+
+  it "leaves no backup files from sed behind" do
+    Dir.mktmpdir do |dir|
+      stage_bump(dir)
+      ReleaseScripts.run("bump-version-files.sh", RSpecLean::VERSION, "9.8.7", chdir: dir)
+      expect(Dir.glob("**/*.bak", base: dir)).to be_empty
+    end
+  end
+end

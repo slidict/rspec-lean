@@ -36,10 +36,10 @@ RSpec.describe "scripts/release-plan.sh with an existing tag" do
     expect(publishing(release_plan(rspec: false, minitest: false, tag: sha).first)).to eq(%w[true keep true true])
   end
 
-  it "refuses a tag that points at another commit" do
+  it "releases nothing, and warns, when the tag points at another commit" do
     result, err = release_plan(rspec: true, minitest: false, tag: "b" * 40)
-    expect(result).to be_nil
-    expect(err).to include("v1.2.3 points to #{'b' * 40}, not #{sha}")
+    expect(publishing(result)).to eq(%w[false none false false])
+    expect(err).to include("::warning::v1.2.3 points to #{'b' * 40}, not #{sha}")
     expect(err).to include("Re-run the release run of #{'b' * 40}",
                            "If GitHub no longer allows that re-run, run Bump Version with a manual level",
                            "the gem that failed then skips 1.2.3")

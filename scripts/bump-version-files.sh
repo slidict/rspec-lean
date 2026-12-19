@@ -21,7 +21,9 @@ fi
 current_re=${current//./\\.}
 
 file=lib/rspec_lean/version.rb
-sed -i "s/VERSION = \"${current_re}\"/VERSION = \"${next}\"/" "$file"
+# sed -i.bak works on GNU and BSD sed.
+sed -i.bak "s/VERSION = \"${current_re}\"/VERSION = \"${next}\"/" "$file"
+rm -f "$file.bak"
 if ! grep -qF "VERSION = \"${next}\"" "$file"; then
   echo "::error::$file does not hold VERSION = \"${current}\"" >&2
   exit 1
@@ -30,8 +32,11 @@ fi
 # Gemfile.lock records each local gem under PATH and, with checksums, under
 # CHECKSUMS. CI and the release install with a frozen lockfile.
 for gem in rspec-lean minitest-lean; do
-  sed -i "s/^\( *${gem} (\)${current_re})/\1${next})/" Gemfile.lock
-  if ! tr -d '\r' < Gemfile.lock | grep -qxF "    ${gem} (${next})"; then
+  sed -i.bak "s/^\( *${gem} (\)${current_re})/\1${next})/" Gemfile.lock
+  rm -f Gemfile.lock.bak
+  # No pipe: grep -q may exit early, and pipefail would then report SIGPIPE.
+  lock=$(tr -d '\r' < Gemfile.lock)
+  if ! grep -qxF "    ${gem} (${next})" <<< "$lock"; then
     echo "::error::Gemfile.lock has no ${gem} (${next}) entry" >&2
     exit 1
   fi

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -8,6 +9,8 @@ require "tmpdir"
 # Runs the release scripts against a fake curl on PATH, so no request leaves
 # the machine. The fake answers each gem from files in its directory:
 # <gem>.status (HTTP code), <gem>.json (body) and <gem>.fail (curl itself fails).
+# For the nth request of a gem, <gem>.<n>.status, .json and .fail win if present,
+# so an answer can change between retries.
 module ReleaseScripts
   ROOT = File.expand_path("../..", __dir__)
 
@@ -25,27 +28,76 @@ module ReleaseScripts
     done
     gem=$(basename "$url" .json)
     dir=$(dirname "$0")
-    if [ -e "$dir/$gem.fail" ]; then
+    n=$(( $(cat "$dir/$gem.count" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$dir/$gem.count"
+    key=$gem
+    for ext in fail status; do
+      [ -e "$dir/$gem.$n.$ext" ] && key=$gem.$n
+    done
+    if [ -e "$dir/$key.fail" ]; then
       echo "curl: (6) Could not resolve host" >&2
       exit 6
     fi
-    cat "$dir/$gem.json" > "$out" 2>/dev/null || : > "$out"
-    cat "$dir/$gem.status"
+    cat "$dir/$key.json" > "$out" 2>/dev/null || : > "$out"
+    cat "$dir/$key.status"
   SH
+
+  GIT_BIN = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "git") }
+               .find { |path| File.executable?(path) }
+
+  # Lists the refs of git ls-remote in reverse order, so a peeled tag line comes first.
+  FAKE_GIT = <<~SH.freeze
+    #!/bin/sh
+    if [ "$1" = ls-remote ]; then
+      #{GIT_BIN} "$@" | awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }'
+    else
+      exec #{GIT_BIN} "$@"
+    fi
+  SH
+
+  # A gem command that fails or succeeds as <dir>/gem.status says, recording its arguments.
+  FAKE_GEM = <<~SH
+    #!/bin/sh
+    echo "$@" >> "$(dirname "$0")/gem.calls"
+    exit "$(cat "$(dirname "$0")/gem.status")"
+  SH
+
+  # The environment that keeps a throwaway repository independent of the developer's git setup.
+  GIT_ENV = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL,
+              "GIT_CONFIG_NOSYSTEM" => "1" }.freeze
+  GIT_FLAGS = %w[-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false
+                 -c core.hooksPath=/dev/null].freeze
 
   module_function
 
-  # Answers for one gem: a status and a body, or failed: true.
+  # Answers for one gem: a status and a body, or failed: true. A list answers
+  # the first request with its first element, and so on; the last one repeats.
   def fake_rubygems(dir, answers)
     FileUtils.mkdir_p(dir)
     File.write(File.join(dir, "curl"), FAKE_CURL, perm: 0o700)
     answers.each do |gem, answer|
-      next File.write(File.join(dir, "#{gem}.fail"), "") if answer[:failed]
-
-      File.write(File.join(dir, "#{gem}.status"), answer.fetch(:status).to_s)
-      File.write(File.join(dir, "#{gem}.json"), answer.fetch(:body, ""))
+      list = [answer].flatten(1)
+      list.each_with_index { |item, index| write_answer(dir, "#{gem}.#{index + 1}", item) } if list.size > 1
+      write_answer(dir, gem, list.last)
     end
     dir
+  end
+
+  def write_answer(dir, key, answer)
+    return File.write(File.join(dir, "#{key}.fail"), "") if answer[:failed]
+
+    File.write(File.join(dir, "#{key}.status"), answer.fetch(:status).to_s)
+    File.write(File.join(dir, "#{key}.json"), answer.fetch(:body, ""))
+  end
+
+  def fake_command(dir, name, body)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, name), body, perm: 0o700)
+  end
+
+  def calls(dir, name)
+    file = File.join(dir, "#{name}.calls")
+    File.exist?(file) ? File.readlines(file) : []
   end
 
   def outputs(text) = text.lines.to_h { |line| line.chomp.split("=", 2) }
@@ -53,12 +105,13 @@ module ReleaseScripts
   def versions(*numbers) = numbers.map { |number| { "number" => number } }.to_json
 
   def run(script, *, env: {}, path: nil, chdir: ROOT)
-    environment = env.merge("PATH" => [path, ENV.fetch("PATH")].compact.join(File::PATH_SEPARATOR))
+    environment = { "RUBYGEMS_RETRY_DELAY" => "0" }.merge(env)
+                                                   .merge("PATH" => [path, ENV.fetch("PATH")].compact.join(File::PATH_SEPARATOR))
     Open3.capture3(environment, "bash", File.join(ROOT, "scripts", script), *, chdir:)
   end
 
   def git(dir, *args)
-    out, err, status = Open3.capture3("git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args, chdir: dir)
+    out, err, status = Open3.capture3(GIT_ENV, "git", *GIT_FLAGS, *args, chdir: dir)
     raise "git #{args.join(' ')}: #{err}" unless status.success?
 
     out.strip
@@ -133,10 +186,12 @@ class ReleaseRepository
   end
 
   # Answers the fake RubyGems.org with each gem published or not, or with raw answers.
-  def check(rspec: false, minitest: false, answers: nil)
+  # With reversed_listing: true, git ls-remote lists its refs in reverse order.
+  def check(rspec: false, minitest: false, answers: nil, reversed_listing: false)
     published = ->(yes) { { status: 200, body: ReleaseScripts.versions(*(yes ? ["1.2.3"] : [])) } }
     answers ||= { "rspec-lean" => published.call(rspec), "minitest-lean" => published.call(minitest) }
     ReleaseScripts.fake_rubygems(fake, answers)
+    ReleaseScripts.fake_command(fake, "git", ReleaseScripts::FAKE_GIT) if reversed_listing
     ReleaseScripts.run("release-check.sh", head, path: fake, chdir: work)
   end
 end

@@ -5,6 +5,8 @@
 # prints nothing on stdout, so a caller never mistakes it for "unpublished".
 # The one exception is 404, which RubyGems.org returns for a gem that has never
 # been published: its versions are then all unpublished.
+# A failed request, a 429 or a 5xx is retried (RUBYGEMS_ATTEMPTS times, default
+# 3, RUBYGEMS_RETRY_DELAY seconds apart, default 5) before the script fails.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -22,11 +24,27 @@ if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   exit 1
 fi
 
+attempts=${RUBYGEMS_ATTEMPTS:-3}
+delay=${RUBYGEMS_RETRY_DELAY:-5}
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
-if ! status=$(curl --silent --show-error --location --max-time 30 \
-  --output "$response" --write-out '%{http_code}' \
-  "https://rubygems.org/api/v1/versions/$gem.json"); then
+attempt=1
+while :; do
+  status=$(curl --silent --show-error --location --max-time 30 \
+    --output "$response" --write-out '%{http_code}' \
+    "https://rubygems.org/api/v1/versions/$gem.json") || status=unreachable
+  case "$status" in
+    unreachable | 429 | 5??)
+      if [ "$attempt" -lt "$attempts" ]; then
+        attempt=$((attempt + 1))
+        sleep "$delay"
+        continue
+      fi
+      ;;
+  esac
+  break
+done
+if [ "$status" = unreachable ]; then
   echo "::error::Could not reach RubyGems.org" >&2
   exit 1
 fi

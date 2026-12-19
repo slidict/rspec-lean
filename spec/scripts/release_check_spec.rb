@@ -41,11 +41,21 @@ RSpec.describe "scripts/release-check.sh with an existing tag" do
       .to include("tag_action" => "keep", "publish_rspec_lean" => "false", "publish_minitest_lean" => "true")
   end
 
-  it "fails when the tag is on another commit" do
+  it "releases nothing, without failing, when the tag is on another commit" do
     @repo.push_tag
     @repo.commit_later
     result, err = plan(minitest: true)
-    expect(result).to be_nil
-    expect(err).to include("v1.2.3 points to")
+    expect(result).to include("needed" => "false", "tag_action" => "none", "publish_minitest_lean" => "false")
+    expect(err).to include("::warning::v1.2.3 points to")
+  end
+
+  it "reads the peeled commit of an annotated tag whatever the order of the listing" do
+    @repo.push_tag("-a", "-m", "v1.2.3")
+    expect(plan(rspec: true, reversed_listing: true).first).to include("tag_action" => "keep")
+  end
+
+  it "reads a lightweight tag" do
+    @repo.push_tag
+    expect(plan(rspec: true).first).to include("tag_action" => "keep")
   end
 end
