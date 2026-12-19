@@ -23,3 +23,32 @@ RSpec.describe "GitHub release publication" do
     expect { release_published?([[{ "tag_name" => tag }]], tag) }.to raise_error(KeyError)
   end
 end
+
+RSpec.describe "First release comparison" do
+  let(:refs) do
+    <<~REFS
+      a refs/tags/v0.0.9
+      b refs/tags/v0.0.10
+      c refs/tags/v0.0.11
+      d refs/tags/v0.0.11^{}
+      e refs/tags/minitest-lean-v1.0.0
+    REFS
+  end
+
+  it "uses the previous numeric tag for a draft at an annotated tag" do
+    pages = [[{ "draft" => true, "tag_name" => "v0.0.11" }, { "draft" => false, "tag_name" => "minitest-lean-v1" }]]
+    expect(first_baseline(pages, refs, "d", nil)).to eq("v0.0.10")
+  end
+
+  it "excludes later tags on reruns" do
+    expect(first_baseline([], refs, "b", "v0.0.10")).to eq("v0.0.9")
+  end
+
+  it "leaves comparison to Release Drafter once a release exists" do
+    expect(first_baseline([[], [{ "draft" => false, "tag_name" => "v0.0.9" }]], refs, "d", nil)).to be_nil
+  end
+
+  it "allows a repository without previous tags" do
+    expect(first_baseline([], "", "a", nil)).to be_nil
+  end
+end
