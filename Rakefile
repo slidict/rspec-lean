@@ -11,16 +11,12 @@ require "rspec/core/rake_task"
     Bundler::GemHelper.install_tasks(name:)
     # Bundler's release task and its subtasks tag, push and publish from this
     # machine. Publishing goes only through the Release workflow, so each refuses.
+    # Every task Bundler defines under release is replaced, whatever its name.
     refusal = "Release #{name} with the Release workflow on main, not from a local checkout."
-    Rake::Task["#{scope}:release"].clear
-    desc "Refuse: #{name} is released by the Release workflow"
-    task(:release) { abort refusal }
-    namespace(:release) do
-      { guard_clean: [], source_control_push: [:remote], rubygem_push: [] }.each do |subtask, args|
-        Rake::Task["#{scope}:release:#{subtask}"].clear
-        desc "Refuse: #{name} is released by the Release workflow"
-        task(subtask, args) { abort refusal }
-      end
+    Rake::Task.tasks.map(&:name).grep(/\A#{scope}:release(:|\z)/).each do |full|
+      Rake::Task[full].clear
+      desc "Refuse: #{name} is released by the Release workflow"
+      task(full.delete_prefix("#{scope}:"), [:remote]) { abort refusal }
     end
   end
 end
