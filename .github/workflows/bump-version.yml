@@ -39,7 +39,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      # lib/rspec/lean/version.rb is the single source of truth for the version.
+      # lib/rspec_lean/version.rb is the single version source for both gems.
       # The release workflow releases whatever version it finds there and creates
       # the tag itself.
       - name: Calculate next version
@@ -48,9 +48,9 @@ jobs:
           BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
-          current=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec/lean/version.rb)
+          current=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' lib/rspec_lean/version.rb)
           if [[ ! $current =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Could not find VERSION = \"x.y.z\" in lib/rspec/lean/version.rb"
+            echo "::error::Could not find VERSION = \"x.y.z\" in lib/rspec_lean/version.rb"
             exit 1
           fi
 
@@ -100,30 +100,12 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           cat "$decision" >> "$GITHUB_STEP_SUMMARY"
 
-      # Gemfile.lock records the version under both PATH and CHECKSUMS. CI and the
-      # release install with a frozen lockfile, so it has to change together.
+      # Updates lib/rspec_lean/version.rb and both gems' Gemfile.lock entries.
       - name: Update version
         env:
           CURRENT: ${{ steps.version.outputs.current }}
           NEXT: ${{ steps.version.outputs.next }}
-        run: |
-          set -euo pipefail
-          current_re=${CURRENT//./\\.}
-          for file in lib/rspec/lean/version.rb lib/minitest/lean/version.rb lib/rspec_lean/version.rb; do
-            sed -i "s/VERSION = \"${current_re}\"/VERSION = \"${NEXT}\"/" "$file"
-            grep -qF "VERSION = \"${NEXT}\"" "$file"
-          done
-          for gem in rspec-lean minitest-lean; do
-            if [[ "$gem" == minitest-lean ]] && ! grep -qE '^ +minitest-lean [(]' Gemfile.lock; then
-              continue
-            fi
-            sed -i "s/^\( *${gem} (\)${current_re})/\1${NEXT})/" Gemfile.lock
-            grep -qxF "    ${gem} (${NEXT})" Gemfile.lock
-            if grep -F "${gem} (${CURRENT})" Gemfile.lock; then
-              echo "::error::Gemfile.lock still contains ${gem} ${CURRENT}"
-              exit 1
-            fi
-          done
+        run: bash scripts/bump-version-files.sh "$CURRENT" "$NEXT"
 
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
@@ -136,8 +118,11 @@ jobs:
           set -euo pipefail
           bundle install
           bundle exec rspec
-          gem build rspec-lean.gemspec
-          rm "rspec-lean-${NEXT}.gem"
+          bundle exec rake test
+          for gem in rspec-lean minitest-lean; do
+            gem build "$gem.gemspec"
+            rm "$gem-${NEXT}.gem"
+          done
 
       - name: Commit version bump
         env:
@@ -163,7 +148,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add lib/rspec/lean/version.rb lib/minitest/lean/version.rb lib/rspec_lean/version.rb Gemfile.lock
+          git add lib/rspec_lean/version.rb Gemfile.lock
           git commit -m "chore: bump version to v${NEXT}"
 
           # Passed on the command line rather than written to .git/config, so the
@@ -181,7 +166,7 @@ jobs:
           set -euo pipefail
           body=$(mktemp "$RUNNER_TEMP/version-pr.XXXXXX")
           {
-            printf '%s\n\n' "Bump rspec-lean to v${NEXT}. Merging this releases v${NEXT} to RubyGems.org once the \`release\` environment deployment is approved."
+            printf '%s\n\n' "Bump rspec-lean and minitest-lean to v${NEXT}. Merging this releases both gems at v${NEXT} to RubyGems.org once the \`release\` environment deployment is approved."
             printf '%s\n\n' 'CI does not start automatically on this pull request. Close and reopen it to start CI.'
             cat "$DECISION"
           } > "$body"

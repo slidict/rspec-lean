@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-require_relative "lib/minitest/lean/version"
+require_relative "lib/rspec_lean/version"
 
 Gem::Specification.new do |spec|
   spec.name = "minitest-lean"
-  spec.version = Minitest::Lean::VERSION
+  spec.version = RSpecLean::VERSION
   spec.authors = ["slidict"]
 
   spec.summary = "Aims to bring formal verification of Ruby methods with Lean 4 to Minitest."
@@ -18,8 +18,9 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir["lib/**/*.rb", base: __dir__].reject { |f| f.start_with?("lib/rspec/") } +
-               %w[LICENSE README.md lean-toolchain]
+  spec.files = Dir["lib/**/*.rb", base: __dir__].reject do |file|
+    file.start_with?("lib/rspec/") || file == "lib/rspec_lean/adapters/rspec.rb"
+  end + %w[LICENSE README.md lean-toolchain]
   spec.require_paths = ["lib"]
 
   spec.add_dependency "minitest", ">= 5.0", "< 7"

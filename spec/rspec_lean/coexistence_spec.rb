@@ -6,24 +6,19 @@ require "rbconfig"
 require "tmpdir"
 
 # Helper to stage two separate gem load paths that each ship lib/rspec_lean.
+# Each stand-in gem holds exactly the files its gemspec packages.
 module AdapterCoexistenceHelper
   module_function
 
   def stage_gems(root, tmpdir)
-    rspec_lib = File.join(tmpdir, "rspec-lean/lib")
-    minitest_lib = File.join(tmpdir, "minitest-lean/lib")
-    [rspec_lib, minitest_lib].each { |dir| copy_shared(root, dir) }
-    FileUtils.cp_r(File.join(root, "lib/rspec"), rspec_lib)
-    FileUtils.cp_r(File.join(root, "lib/minitest"), minitest_lib)
-    [rspec_lib, minitest_lib]
-  end
-
-  def copy_shared(root, dest_lib)
-    FileUtils.mkdir_p(dest_lib)
-    FileUtils.cp(File.join(root, "lib/rspec_lean.rb"), dest_lib)
-    FileUtils.cp_r(File.join(root, "lib/rspec_lean"), dest_lib)
-    # Both gems ship the pinned toolchain next to lib, where the prover reads it.
-    FileUtils.cp(File.join(root, "lean-toolchain"), File.dirname(dest_lib))
+    %w[rspec-lean minitest-lean].map do |name|
+      gem_dir = File.join(tmpdir, name)
+      Gem::Specification.load(File.join(root, "#{name}.gemspec")).files.each do |file|
+        FileUtils.mkdir_p(File.dirname(File.join(gem_dir, file)))
+        FileUtils.cp(File.join(root, file), File.join(gem_dir, file))
+      end
+      File.join(gem_dir, "lib")
+    end
   end
 
   def load_path_flags(root, extra_libs)

@@ -1,22 +1,23 @@
 name: Release
 
-# Releases the selected gem when RubyGems.org does not list its version.
-# The workflow pushes the tag before publishing the gem. RubyGems.org
-# trusts this file name and the `release` environment, so keep both.
+# Releases rspec-lean and minitest-lean at the version in
+# lib/rspec_lean/version.rb when RubyGems.org does not list it for either gem.
+# The test job installs the pinned Lean and runs both full suites with Lean,
+# with read-only permissions and no environment. Only after it passes does the
+# release job, from its own fresh checkout of the same commit and with no Lean
+# or test code, build both gems and publish them. Both gems share one tag,
+# v<version>, on the release commit. The workflow pushes the tag before
+# publishing, then publishes each unpublished gem, so a re-run after a partial
+# success publishes only what is missing.
+# After a release, or when the tag is already on this commit, the draft release
+# notes are published for that tag. They cover both gems.
+# RubyGems.org trusts this file name and the `release` environment for both
+# gems, so keep both.
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      gem:
-        description: Gem to release.
-        required: true
-        default: rspec-lean
-        type: choice
-        options:
-          - rspec-lean
-          - minitest-lean
 
 permissions: {}
 
@@ -26,10 +27,8 @@ jobs:
     permissions:
       contents: read # check out the code to read the version
     outputs:
-      gem: ${{ steps.version.outputs.gem }}
-      needed: ${{ steps.version.outputs.needed }}
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
+      needed: ${{ steps.plan.outputs.needed }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - name: Allow only main
         run: |
@@ -40,50 +39,72 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check whether the version is published
-        id: version
-        env:
-          GEM: ${{ github.event_name == 'workflow_dispatch' && inputs.gem || 'rspec-lean' }}
+      - name: Check what to release
+        id: plan
         run: |
           set -euo pipefail
-          case "$GEM" in
-            rspec-lean)
-              version_file=lib/rspec/lean/version.rb
-              tag_prefix=v
-              ;;
-            minitest-lean)
-              version_file=lib/minitest/lean/version.rb
-              tag_prefix=minitest-lean-v
-              ;;
-            *)
-              echo "::error::Unsupported gem"
-              exit 1
-              ;;
-          esac
-          version=$(sed -nE 's/^[[:space:]]*VERSION = "([^"]*)".*/\1/p' "$version_file")
-          if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Could not find VERSION = \"x.y.z\" in $version_file"
-            exit 1
-          fi
+          plan=$(bash scripts/release-check.sh "$GITHUB_SHA")
+          echo "$plan" >> "$GITHUB_OUTPUT"
+          {
+            echo "Release plan for $GITHUB_SHA:"
+            echo
+            echo '```'
+            echo "$plan"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          tag="$tag_prefix$version"
-          published=$(VERSION="$version" bash scripts/rubygems-version-published.sh)
-          if [ "$published" = true ]; then
-            needed=false
-            summary="$tag is already published on RubyGems.org; skipping gem publication."
-          else
-            needed=true
-            summary="$tag is unpublished; releasing it after the \`release\` environment approval."
-          fi
-          echo "gem=$GEM" >> "$GITHUB_OUTPUT"
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "$summary" >> "$GITHUB_STEP_SUMMARY"
-
-  release:
+  # Installs Lean and runs both full suites. It holds no write permission, no
+  # environment and no OIDC token, so a compromised Lean download or test code
+  # cannot publish, push the tag or change what the release job builds.
+  test:
     needs: check
     if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the code to test it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          ruby-version: "4.0" # keep in the CI matrix
+      # Same steps as ci.yml's lean job: elan v4.5.0 checked against its SHA-256,
+      # no default toolchain, then the toolchain pinned in lean-toolchain.
+      - name: Install Lean
+        env:
+          ELAN_HOME: ${{ runner.temp }}/elan
+        run: |
+          set -eu
+          curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          toolchain="$(tr -d '[:space:]' < lean-toolchain)"
+          "$ELAN_HOME/bin/elan" toolchain install "$toolchain"
+          "$ELAN_HOME/bin/elan" default "$toolchain"
+          lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
+          dirname "$lean_bin" >> "$GITHUB_PATH"
+      # The full suites with Lean: a missing Lean fails instead of skipping.
+      - name: Test both gems
+        env:
+          RSPEC_LEAN_REQUIRE_LEAN: "1"
+        run: |
+          set -euo pipefail
+          lean --version
+          lake build
+          bundle exec rspec
+          bundle exec rake test
+
+  # Builds from its own checkout of the same commit; nothing comes from the
+  # test job but its success.
+  release:
+    needs: [check, test]
+    if: needs.check.outputs.needed == 'true'
+    timeout-minutes: 15
     concurrency:
       group: release-${{ needs.check.outputs.tag }}
       cancel-in-progress: false
@@ -92,45 +113,39 @@ jobs:
     outputs:
       pushed: ${{ steps.tag.outputs.pushed }}
     permissions:
-      contents: write # push the release tag before publishing the gem
+      contents: write # push the release tag before publishing the gems
       id-token: write # OIDC token for RubyGems.org trusted publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Recheck whether the version is published
-        id: publication
-        env:
-          GEM: ${{ needs.check.outputs.gem }}
-          TAG: ${{ needs.check.outputs.tag }}
-          VERSION: ${{ needs.check.outputs.version }}
+      # Decide again after the approval: an earlier run may have published since.
+      - name: Recheck what to release
+        id: plan
         run: |
           set -euo pipefail
-          published=$(bash scripts/rubygems-version-published.sh)
-          echo "published=$published" >> "$GITHUB_OUTPUT"
-          if [ "$published" = true ]; then
-            echo "$TAG is already published; skipping this release." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          plan=$(bash scripts/release-check.sh "$GITHUB_SHA")
+          echo "$plan" >> "$GITHUB_OUTPUT"
+          echo "$plan"
+      # gem build needs no bundle. No bundler cache, so nothing the test job
+      # could have written to a cache reaches the build.
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        if: steps.publication.outputs.published == 'false'
+        if: steps.plan.outputs.needed == 'true'
         with:
-          bundler-cache: true
+          bundler-cache: false
           ruby-version: "4.0" # keep in the CI matrix
-      - name: Run RSpec tests
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'rspec-lean'
-        run: bundle exec rspec
-      - name: Run Minitest tests
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
-        run: bundle exec rake test
-      - name: Build minitest-lean
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
-        run: gem build minitest-lean.gemspec
+      - name: Build both gems
+        if: steps.plan.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          gem build rspec-lean.gemspec
+          gem build minitest-lean.gemspec
       - name: Push release tag
         id: tag
-        if: steps.publication.outputs.published == 'false'
+        if: steps.plan.outputs.tag_action == 'create'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.check.outputs.tag }}
+          TAG: ${{ steps.plan.outputs.tag }}
         run: |
           set -euo pipefail
           tag="$TAG"
@@ -140,7 +155,7 @@ jobs:
           git ls-remote --exit-code --refs origin "$ref" >/dev/null || status=$?
           case "$status" in
             0)
-              # Make the tag available to Bundler even after a shallow checkout.
+              # Another run pushed it since the recheck.
               git fetch --no-tags origin "$ref:$ref"
               if [ "$(git rev-parse "$ref^{commit}")" != "$GITHUB_SHA" ]; then
                 echo "::error::$tag on origin does not point to $GITHUB_SHA. Re-run the original failed release run."
@@ -160,22 +175,26 @@ jobs:
               exit "$status"
               ;;
           esac
-      # Bundler's release task uses the local v<version> tag and skips its Git push.
-      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'rspec-lean'
+      # Each gem gets its own short-lived key right before its push.
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+        if: steps.plan.outputs.publish_rspec_lean == 'true'
         with:
           # RubyGems.org account ID, set as a repository variable. Needed only for
-          # the first push through a pending trusted publisher; remove it after
-          # the first release.
+          # the first push through a pending trusted publisher.
           owner: ${{ vars.RUBYGEMS_OWNER_ID }}
+      - name: Publish rspec-lean
+        if: steps.plan.outputs.publish_rspec_lean == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: gem push "rspec-lean-$VERSION.gem"
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        if: steps.plan.outputs.publish_minitest_lean == 'true'
         with:
           owner: ${{ vars.RUBYGEMS_OWNER_ID }}
       - name: Publish minitest-lean
-        if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
+        if: steps.plan.outputs.publish_minitest_lean == 'true'
         env:
-          VERSION: ${{ needs.check.outputs.version }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: gem push "minitest-lean-$VERSION.gem"
 
   draft:
@@ -221,7 +240,6 @@ jobs:
     if: |
       !cancelled() &&
       needs.check.result == 'success' &&
-      needs.check.outputs.gem == 'rspec-lean' &&
       (needs.release.result == 'success' ||
        (needs.release.result == 'skipped' && needs.check.outputs.needed == 'false'))
     runs-on: ubuntu-latest
