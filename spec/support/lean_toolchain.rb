@@ -43,7 +43,13 @@ module LeanToolchain
   LEAN
 
   # Raised when a command runs past its timeout. The message carries its stderr.
-  class TimeoutError < StandardError; end
+  class TimeoutError < StandardError
+    def initialize(command, timeout, stderr)
+      args = command.first.is_a?(Hash) ? command.drop(1) : command
+      limit = timeout ? "#{timeout}s" : "#{TIMEOUT}s (RSPEC_LEAN_TIMEOUT)"
+      super("#{args.join(' ')} timed out after #{limit}\n#{stderr}")
+    end
+  end
 
   module_function
 
@@ -79,7 +85,7 @@ module LeanToolchain
 
   # Runs a command and returns [stdout, stderr, status]. On timeout the whole
   # process tree is killed and TimeoutError is raised with the command's stderr.
-  def run(*command, chdir:, input: "", timeout: TIMEOUT)
+  def run(*command, chdir:, input: "", timeout: nil)
     Open3.popen3(*command, chdir: chdir, **process_group) do |stdin, stdout, stderr, wait|
       readers = read_streams(stdout, stderr)
       write_input(stdin, input)
@@ -104,11 +110,11 @@ module LeanToolchain
   end
 
   def stop(wait, timeout, command, errors)
-    return if wait.join(timeout)
+    return if wait.join(timeout || TIMEOUT)
 
     kill(wait.pid)
     wait.join
-    raise TimeoutError, "#{command.join(' ')} timed out after #{timeout}s\n#{errors.value}"
+    raise TimeoutError.new(command, timeout, errors.value)
   end
 
   def write_input(stdin, input)
@@ -162,7 +168,7 @@ module LeanToolchain
     end
 
     # Runs `lake` from the repository root and fails with its output unless it succeeds.
-    def run_lake(*args, input: "", timeout: LeanToolchain::TIMEOUT)
+    def run_lake(*args, input: "", timeout: nil)
       lake = LeanToolchain.find("lake")
       output, errors, status = LeanToolchain.run(lake, *args, chdir: root, input: input, timeout: timeout)
       expect(status).to be_success, "lake #{args.join(' ')} failed\n#{output}#{errors}"
