@@ -1,0 +1,176 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "shellwords"
+require "tmpdir"
+require_relative "../support/lean_toolchain"
+
+# Stages the script separately from the real built gems and external commands.
+module InstalledGemScript
+  ROOT = File.expand_path("../..", __dir__)
+  SCRIPT = "scripts/check-installed-gems.sh"
+
+  GEM_STUB = <<~SH
+    #!/bin/sh
+    if [ -z "${RSPEC_LEAN_TIMEOUT-unset}" ]; then
+      echo 'RSPEC_LEAN_TIMEOUT was forwarded empty' >&2
+      exit 2
+    fi
+    case "$1" in
+      install) mkdir "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec" ;;
+      list) printf '%%s\\n' %s ;;
+      *) exit 2 ;;
+    esac
+  SH
+
+  RUBY_STUB = <<~SH
+    #!/bin/sh
+    case "$1" in
+      cases.rb) printf '%%s%%s\\n' '  16 runs, 16 assertions, 0 failures, 0 errors, 0 skips' %s ;;
+      proof.rb) printf '%%s\\n' '1 run, 1 assertion, 0 failures, 0 errors, 0 skips' ;;
+      *) exec %s "$@" ;;
+    esac
+  SH
+
+  RSPEC_STUB = <<~SH
+    #!/bin/sh
+    case "$3" in
+      cases.rb) printf '%%s%%s\\n' '  16 examples, 0 failures' %s ;;
+      proof.rb) printf '%%s\\n' '1 example, 0 failures' ;;
+      *) exit 2 ;;
+    esac
+  SH
+
+  def stage_checkout(dir)
+    [SCRIPT, "lib/rspec_lean/version.rb"].each do |file|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
+      FileUtils.cp(File.join(ROOT, file), File.join(dir, file))
+    end
+  end
+
+  def run_stubbed(name: "minitest-lean", env: {}, other_framework: false, lean: false, summary_suffix: "")
+    Dir.mktmpdir do |dir|
+      stage_checkout(dir)
+      FileUtils.mkdir_p(File.join(dir, "pkg"))
+      FileUtils.touch(File.join(dir, "pkg/#{name}-#{RSpecLean::VERSION}.gem"))
+      bin = File.join(dir, "bin")
+      make_stub_path(bin, name, other_framework:, summary_suffix:)
+      File.write(File.join(bin, "lean"), "#!/bin/sh\nexit 1\n", perm: 0o700) if lean
+      stub_env = { "PATH" => bin, "RSPEC_LEAN_REQUIRE_LEAN" => nil }.merge(env)
+      Open3.capture3(stub_env, File.join(bin, "sh"), File.join(dir, SCRIPT), name)
+    end
+  end
+
+  def make_stub_path(bin, name, other_framework:, summary_suffix:)
+    FileUtils.mkdir_p(bin)
+    %w[sh env dirname mktemp mkdir cat grep rm cp tail tr].each do |command|
+      FileUtils.ln_s(LeanToolchain.find(command), File.join(bin, command))
+    end
+    frameworks = ["minitest (6.1.0)", "rspec-core (3.13.7)"]
+    frameworks.reverse! if name == "rspec-lean"
+    gems = ["#{name} (#{RSpecLean::VERSION})", "prism (1.9.0)", *frameworks.take(other_framework ? 2 : 1)]
+    File.write(File.join(bin, "gem"), format(GEM_STUB, Shellwords.join(gems)), perm: 0o700)
+    write_test_stubs(bin, summary_suffix)
+  end
+
+  def write_test_stubs(bin, summary_suffix)
+    suffix = Shellwords.escape(summary_suffix)
+    File.write(File.join(bin, "ruby"), format(RUBY_STUB, suffix, Shellwords.escape(RbConfig.ruby)), perm: 0o700)
+    File.write(File.join(bin, "rspec"), format(RSPEC_STUB, suffix), perm: 0o700)
+  end
+end
+
+RSpec.describe "scripts/check-installed-gems.sh arguments" do
+  include InstalledGemScript
+
+  it "rejects an unknown gem name with usage" do
+    script = File.join(InstalledGemScript::ROOT, InstalledGemScript::SCRIPT)
+    _, err, status = Open3.capture3("sh", script, "unknown")
+    expect(status.exitstatus).to eq(2)
+    expect(err).to include("Usage:", "rspec-lean|minitest-lean")
+  end
+
+  it "reports a missing built gem before attempting an install" do
+    Dir.mktmpdir do |dir|
+      stage_checkout(dir)
+      _, err, status = Open3.capture3("sh", File.join(dir, InstalledGemScript::SCRIPT), "rspec-lean")
+      expect(status).not_to be_success
+      expect(err).to include("missing pkg/rspec-lean-#{RSpecLean::VERSION}.gem", "bundle exec rake build")
+    end
+  end
+end
+
+RSpec.describe "scripts/check-installed-gems.sh without Lean" do
+  include InstalledGemScript
+
+  it "runs the ordinary cases and skips the proofs by default" do
+    out, err, status = run_stubbed
+    expect(status).to be_success, err
+    expect(out).to include("minitest (6.1.0)", "prism (1.9.0)", "passes all 16 cases", "skipped: lean not found")
+  end
+
+  it "runs the ordinary RSpec cases and skips the proof" do
+    out, err, status = run_stubbed(name: "rspec-lean")
+    expect(status).to be_success, err
+    expect(out).to include("rspec-core (3.13.7)", "prism (1.9.0)", "passes all 16 cases", "skipped: lean not found")
+  end
+
+  it "fails when Lean is required" do
+    out, err, status = run_stubbed(env: { "RSPEC_LEAN_REQUIRE_LEAN" => "1" })
+    expect(status.exitstatus).to eq(1)
+    expect(out).to include("passes all 16 cases")
+    expect(err).to include("lean not found (RSPEC_LEAN_REQUIRE_LEAN=1)")
+  end
+
+  it "omits an empty timeout from the isolated environment" do
+    out, err, status = run_stubbed(env: { "RSPEC_LEAN_TIMEOUT" => "" })
+    expect(status).to be_success, err
+    expect(out).to include("passes all 16 cases")
+  end
+end
+
+RSpec.describe "scripts/check-installed-gems.sh failure checks" do
+  include InstalledGemScript
+
+  it "fails when the installed gem list includes the other framework" do
+    _, err, status = run_stubbed(other_framework: true)
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("rspec-core is present in the gem list")
+  end
+
+  it "fails when the RSpec gem home also contains Minitest" do
+    _, err, status = run_stubbed(name: "rspec-lean", other_framework: true)
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("minitest is present in the gem list")
+  end
+
+  { "minitest-lean" => ", 3 warnings", "rspec-lean" => ", 1 pending" }.each do |name, summary_suffix|
+    it "rejects an unexpected trailing item in the #{name} summary" do
+      _, err, status = run_stubbed(name:, summary_suffix:)
+      expect(status.exitstatus).to eq(1)
+      expect(err).to include(summary_suffix, "expected 16 passing cases")
+    end
+  end
+
+  it "fails when the violating implementation unexpectedly passes the proof" do
+    out, err, status = run_stubbed(lean: true)
+    expect(status.exitstatus).to eq(1)
+    expect(out).to include("correct implementation passes the proof", "violating implementation passes all 16 cases")
+    expect(err).to include("1 run, 1 assertion", "violating implementation: proof unexpectedly passed")
+  end
+end
+
+RSpec.describe "the installed gem examples in the guide" do
+  it "documents the same Ruby blocks the script writes" do
+    root = InstalledGemScript::ROOT
+    guide = File.read(File.join(root, "docs/installing-built-gems.md")).delete("\r")
+    guide = guide.scan(/^```ruby\s*\n(.*?)^```$/m).flatten
+    script = File.read(File.join(root, InstalledGemScript::SCRIPT)).delete("\r").scan(/<<'RUBY'\n(.*?)^RUBY$/m).flatten
+    normalize = ->(blocks) { blocks.map { |block| block.lines.map(&:rstrip).join("\n").strip } }
+
+    expect(script).not_to be_empty
+    expect(normalize.call(guide)).to eq(normalize.call(script))
+  end
+end

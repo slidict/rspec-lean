@@ -3,11 +3,11 @@ name: Release
 # Releases rspec-lean and minitest-lean at the version in
 # lib/rspec_lean/version.rb when RubyGems.org does not list it for either gem.
 # The test job installs the pinned Lean and runs what ci.yml's lean job runs
-# (lake build --wfail, both full suites and both proof examples), with
-# read-only permissions and no environment. Only after it passes, and the
-# `release` environment is approved, does the release job, from its own fresh
-# checkout of the same commit and with no Lean or test code, recheck, build
-# both gems and publish them. Both gems share one tag, v<version>, on the
+# (lake build --wfail, both full suites and both proof examples), then checks
+# both built gems, with read-only permissions and no environment. Only after
+# it passes and the `release` environment is approved does the release job
+# recheck, build and publish both gems from a fresh checkout of the same
+# commit, with no Lean or test code. Both gems share one tag, v<version>, on the
 # release commit. The workflow pushes the tag before publishing, then
 # publishes each unpublished gem, so a re-run after a partial success
 # publishes only what is missing.
@@ -103,8 +103,7 @@ jobs:
           "$ELAN_HOME/bin/elan" default "$toolchain"
           lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
           dirname "$lean_bin" >> "$GITHUB_PATH"
-      # The same steps as ci.yml's lean job after the install: the full suites
-      # and the proof examples with Lean. A missing Lean fails instead of skipping.
+      # Run the full suites and proof examples from ci.yml's lean job with Lean required, then build and check both gems.
       - run: lean --version
       - run: lake --version
       - run: lake build --wfail
@@ -113,6 +112,10 @@ jobs:
       - run: bundle exec rake test
       - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
       - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
+      # The checks install the latest compatible rspec-core, minitest and prism from RubyGems.org. An outage or upstream summary change can block the release job, which publishes its own `gem build` of the same commit.
+      - run: bundle exec rake build
+      - run: sh scripts/check-installed-gems.sh rspec-lean
+      - run: sh scripts/check-installed-gems.sh minitest-lean
 
   # Builds from its own checkout of the same commit; nothing comes from the
   # test job but its success.

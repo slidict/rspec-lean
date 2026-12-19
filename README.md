@@ -88,7 +88,7 @@ If one gem fails after the other was published:
 
 After the gems are published, the same workflow publishes the GitHub Release notes for `v<version>`; see [Releases](docs/development.md#releases).
 
-Releases run only through that workflow; `rake rspec_lean:release` and `rake minitest_lean:release` refuse. `rake build` builds both gems into `pkg/`. To check built gems in a clean environment, see [Installing the built gems](docs/installing-built-gems.md).
+Releases run only through that workflow; `rake rspec_lean:release` and `rake minitest_lean:release` refuse. `rake build` builds both gems into `pkg/`. To check built gems in a clean environment, see [Checking the built gems](docs/installing-built-gems.md).
 
 ## License
 

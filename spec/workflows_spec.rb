@@ -6,8 +6,11 @@ require "yaml"
 module Workflows
   ROOT = File.expand_path("..", __dir__)
 
-  SAME_STEPS = "release.yml's test job must run the same steps as ci.yml's lean job after the install. " \
+  SAME_STEPS = "release.yml's test job must run exactly ci.yml's lean checks followed by the built gem checks. " \
                "Change release.yml in the same change as the ci.yml lean job."
+  GEM_CHECKS = ["bundle exec rake build",
+                "sh scripts/check-installed-gems.sh rspec-lean",
+                "sh scripts/check-installed-gems.sh minitest-lean"].freeze
 
   module_function
 
@@ -78,7 +81,9 @@ RSpec.describe "release.yml Lean gate" do
     expect(test_job["env"]).to eq(lean["env"])
     expect(test_job["env"]).to include("RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
     expect(test_job["timeout-minutes"]).to eq(lean["timeout-minutes"])
-    expect(steps.drop(steps.index(install) + 1)).to eq(ci_steps.drop(ci_steps.index(ci_install) + 1)), Workflows::SAME_STEPS
+    ci_checks = ci_steps.drop(ci_steps.index(ci_install) + 1)
+    gem_checks = Workflows::GEM_CHECKS.map { |command| { "run" => command } }
+    expect(steps.drop(steps.index(install) + 1)).to eq(ci_checks + gem_checks), Workflows::SAME_STEPS
   end
 
   it "runs Lean and the tests in a read-only job with no environment, before the release job" do
@@ -90,11 +95,18 @@ RSpec.describe "release.yml Lean gate" do
 end
 
 RSpec.describe "release.yml Lean gate steps" do
+  let(:test_job) { Workflows.jobs("release.yml").fetch("test") }
+
   it "builds with --wfail and runs both suites and both proof examples" do
-    script = Workflows.runs(Workflows.jobs("release.yml").fetch("test"))
+    script = Workflows.runs(test_job)
     expect(script).to include("lake build --wfail", "bundle exec rspec\n", "bundle exec rake test",
                               "bundle exec rspec examples/spec/calculator_proof_spec.rb",
                               "bundle exec ruby -Ilib examples/test/calculator_proof_test.rb")
+  end
+
+  it "builds then checks both installed gems at the end of the read-only test job" do
+    commands = test_job.fetch("steps").last(3).map { |step| step["run"] }
+    expect(commands).to eq(Workflows::GEM_CHECKS)
   end
 end
 
@@ -164,5 +176,36 @@ RSpec.describe "Workflow actions" do
   it "pins every action to a full commit SHA" do
     actions = %w[ci.yml release.yml bump-version.yml].flat_map { |name| Workflows.uses(name) }
     expect(actions).to all(match(%r{\A[\w.-]+/[\w.-]+@\h{40}\z}))
+  end
+end
+
+RSpec.describe "ci.yml installed gems" do
+  let(:jobs) { Workflows.jobs("ci.yml") }
+  let(:job) { jobs.fetch("installed-gems") }
+  let(:steps) { job.fetch("steps") }
+  let(:check) { "RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
+
+  it "checks both built gems on the oldest and newest Ruby versions in CI" do
+    matrix_rubies = jobs.fetch("test").dig("strategy", "matrix", "ruby")
+    expect(matrix_rubies.map(&:to_s)).to all(match(/\A\d+(?:\.\d+)*\z/)), "CI Ruby versions must be numeric"
+    rubies = matrix_rubies.minmax_by { |version| Gem::Version.new(version) }
+    expect(job.dig("strategy", "matrix")).to eq("gem" => %w[rspec-lean minitest-lean], "ruby" => rubies)
+    ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
+    expect(ruby_setup.dig("with", "ruby-version")).to eq("${{ matrix.ruby }}")
+  end
+
+  it "builds before checking the installed gem with Lean required" do
+    commands = steps.filter_map { |step| step["run"] }
+    build = "bundle exec rake build"
+    expect(commands).to include(build, check)
+    expect(commands.index(build)).to be < commands.index(check)
+  end
+
+  it "installs the same Lean before checking the installed gem" do
+    lean = jobs.fetch("lean")
+    install = steps.find { |step| step["name"] == "Install Lean" }
+    expect(install).to be_a(Hash).and eq(lean.fetch("steps").find { |step| step["name"] == "Install Lean" })
+    expect(steps.index(install)).to be < steps.index { |step| step["run"] == check }
+    expect(job.fetch("env")).to include("RSPEC_LEAN_TIMEOUT" => "180")
   end
 end

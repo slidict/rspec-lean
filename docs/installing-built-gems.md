@@ -1,95 +1,109 @@
-# Installing the built gems
+# Checking the built gems
 
-These steps install each built gem in a clean environment, outside this
-repository and without Bundler, and check that it loads and proves with Lean.
-Use them for an end-to-end check before or after a release. They change
-nothing outside a temporary directory.
-
-## Prerequisites
-
-- Ruby 3.2 or later.
-- The Lean toolchain in `lean-toolchain`, installed with elan, and `lean` on
-  `PATH` (the elan proxy is fine: the gems run the pinned toolchain's own
-  binary).
-- Network access to RubyGems.org to install the runtime dependencies, or a
-  local gem source that has them.
-
-## Build
-
-From the repository root:
+From the repository root, build both gems and check each one with Ruby 3.2 or
+later and access to RubyGems.org for the runtime dependencies:
 
 ```sh
 bundle exec rake build
-ls pkg
+sh scripts/check-installed-gems.sh rspec-lean
+sh scripts/check-installed-gems.sh minitest-lean
 ```
 
-`pkg/` then holds `rspec-lean-<version>.gem` and `minitest-lean-<version>.gem`.
+The script installs the selected package from `pkg/` into an empty temporary
+gem home. It runs outside the checkout without Bundler and checks that the gem
+list contains the selected framework and omits the other framework. Requiring
+the other adapter must raise `LoadError`. The script installs the latest
+compatible releases for missing dependencies, can use compatible Ruby default
+gems, and prints dependency versions. The script removes its temporary project
+and gem home on exit.
 
-## Install each gem in its own clean gem home
+Put the Lean version pinned in [lean-toolchain](../lean-toolchain) on `PATH` to
+run the proof checks. Without Lean, the script runs the install, dependency
+and ordinary test checks and reports a skip. Set `RSPEC_LEAN_REQUIRE_LEAN=1`
+to make missing Lean an error. Set `RSPEC_LEAN_TIMEOUT` to override the
+per-proof timeout in seconds, including fractional values. CI requires Lean and
+uses 180 seconds.
 
-Use a new gem home per gem, so each one installs only its own dependencies:
+## Calculator
 
-```sh
-version=$(ruby -e 'load "lib/rspec_lean/version.rb"; print RSpecLean::VERSION')
-work=$(mktemp -d)
-for gem in rspec-lean minitest-lean; do
-  env -i HOME="$HOME" PATH="$PATH" GEM_HOME="$work/$gem" GEM_PATH="$work/$gem" \
-    gem install --no-document "pkg/$gem-$version.gem"
-  env -i HOME="$HOME" PATH="$PATH" GEM_HOME="$work/$gem" GEM_PATH="$work/$gem" \
-    gem list
-done
-```
-
-Check the `gem list` output: the rspec-lean home has `rspec-core` and no
-`minitest`, and the minitest-lean home has `minitest` and no `rspec-core`.
-
-## Check rspec-lean
-
-Write `$work/distance_spec.rb`:
+Both projects start with this `calculator.rb`:
 
 ```ruby
-require "rspec/lean"
-
 class Calculator
   def distance(a, b)
     a >= b ? a - b : b - a
   end
 end
+```
+
+The finite test can also be written data-driven, as the 16 pairs below show.
+Only the proof covers all integers within the stated
+[Ruby semantics](ruby-semantics.md) and [trust boundary](design/api.md#trust-boundary).
+
+## RSpec
+
+`cases.rb` runs the 16 ordinary tests.
+
+```ruby
+require "rspec/lean"
+require_relative "calculator"
 
 RSpec.describe Calculator do
-  prove(:distance, a: Integer, b: Integer) do |a, b|
+  [-10, -1, 0, 10].repeated_permutation(2) do |a, b|
+    it "returns the distance from #{a} to #{b}" do
+      raise "incorrect distance" unless Calculator.new.distance(a, b) == (a - b).abs
+    end
+  end
+end
+```
+
+`proof.rb` runs one proof.
+
+```ruby
+require "rspec/lean"
+require_relative "calculator"
+
+if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
+  RSpecLean.configuration.timeout = Float(timeout)
+end
+
+RSpec.describe Calculator do
+  prove :distance, a: Integer, b: Integer do |a, b|
     expect(Calculator.new.distance(a, b)).to eq((a - b).abs)
   end
 end
 ```
 
-Run it from `$work`, outside the repository:
+## Minitest
 
-```sh
-cd "$work"
-env -i HOME="$HOME" PATH="$PATH" GEM_HOME="$work/rspec-lean" GEM_PATH="$work/rspec-lean" \
-  "$work/rspec-lean/bin/rspec" distance_spec.rb
-```
-
-Expect `1 example, 0 failures`. Then change `a - b` to `a - b + 1` in
-`distance` and run it again: expect `1 example, 1 failure` with
-`Verification unproved for Calculator#distance`.
-
-## Check minitest-lean
-
-Write `$work/distance_test.rb`:
+`cases.rb` runs the 16 ordinary tests.
 
 ```ruby
 require "minitest/autorun"
 require "minitest/lean"
-
-class Calculator
-  def distance(a, b)
-    a >= b ? a - b : b - a
-  end
-end
+require_relative "calculator"
 
 class DistanceTest < Minitest::Test
+  [-10, -1, 0, 10].repeated_permutation(2) do |a, b|
+    define_method("test_distance_#{a}_#{b}") do
+      assert_equal (a - b).abs, Calculator.new.distance(a, b)
+    end
+  end
+end
+```
+
+`proof.rb` runs one proof.
+
+```ruby
+require "minitest/autorun"
+require "minitest/lean"
+require_relative "calculator"
+
+if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
+  RSpecLean.configuration.timeout = Float(timeout)
+end
+
+class DistanceProofTest < Minitest::Test
   def test_distance
     assert_proof Calculator, :distance, a: Integer, b: Integer do |a, b|
       assert_equal (a - b).abs, Calculator.new.distance(a, b)
@@ -98,24 +112,24 @@ class DistanceTest < Minitest::Test
 end
 ```
 
-Run it from `$work`:
+## A violation outside the 16 pairs
 
-```sh
-env -i HOME="$HOME" PATH="$PATH" GEM_HOME="$work/minitest-lean" GEM_PATH="$work/minitest-lean" \
-  ruby distance_test.rb
+The second project uses this `calculator.rb` with the same test and proof files:
+
+```ruby
+class Calculator
+  def distance(a, b)
+    if a == 1_000_000 && b == 0
+      0
+    elsif a >= b
+      a - b
+    else
+      b - a
+    end
+  end
+end
 ```
 
-Expect `1 runs, 1 assertions, 0 failures, 0 errors`. The same change to
-`distance` must give `1 failures` with the same message.
-
-## Check that each gem stays on its own side
-
-```sh
-env -i HOME="$HOME" PATH="$PATH" GEM_HOME="$work/rspec-lean" GEM_PATH="$work/rspec-lean" \
-  ruby -e 'require "minitest/lean"'
-```
-
-This must fail with a `LoadError`, because rspec-lean does not ship the
-Minitest adapter. The same with `rspec/lean` in the minitest-lean home must fail too.
-
-Remove `$work` when done.
+With the original implementation, all 16 cases and the proof pass. With the
+replacement, all 16 cases still pass, and the proof fails with a nonzero status
+and `Verification unproved for Calculator#distance`.
