@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require "json"
-require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "lean_toolchain"
 
 # Runs a Ruby process with only the repository's lib and the installed gems on
 # the load path, outside Bundler, so it loads exactly what it requires.
@@ -44,7 +44,8 @@ module IntegrationProcess
   end
 
   def environment(extra = {})
-    ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH").merge(extra)
+    ENV.keys.to_h { |name| [name, nil] }
+       .merge(ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH"), extra)
   end
 
   # A stand-in Lean executable that runs a shell script.
@@ -54,10 +55,11 @@ module IntegrationProcess
     path
   end
 
-  # Runs args with the clean load path from an empty directory, so no .rspec applies.
+  # Runs args with the clean load path from an empty directory, so no .rspec
+  # applies. LeanToolchain.run kills the process tree after its timeout.
   def run(*args, env: {})
     Dir.mktmpdir do |dir|
-      Open3.capture3(environment(env), RbConfig.ruby, *load_path_flags, *args, chdir: dir, unsetenv_others: true)
+      LeanToolchain.run(environment(env), RbConfig.ruby, *load_path_flags, *args, chdir: dir)
     end
   end
 

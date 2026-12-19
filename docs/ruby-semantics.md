@@ -25,19 +25,22 @@ The claim must be true whenever the branch condition holds. Use true
 for unconditional claims. Separately prove `reachable` for the branch
 condition over inputs so an impossible guard cannot pass verification.
 
+`distance_eq_abs` proves that Calculator's `if a >= b then a - b else b - a end`
+equals `(a - b).abs` for all integers.
 `distance_comm` and `distance_nonneg` prove symmetry and non-negativity
 of `(a - b).abs` for all integers. Division (`/`), remainder (`%`), general
 Ruby truthiness, side effects and exceptions are outside this model.
 
-With the pinned toolchain installed, run `lake build` for the proofs and
-examples. Run `bundle exec rspec spec/lean_source_spec.rb spec/ruby_semantics_spec.rb`
+With the pinned toolchain installed, run `lake build --wfail` for the proofs and
+examples. Run `bundle exec rspec --tag lean`
 for the source checks and offline Ruby comparison. The source checks
 reject options that skip kernel checking in Lean files and `lakefile.toml`,
-and with Lean they check that every declaration under `lean/RSpecLean/Ruby/`
+and flag metaprogramming in the semantics library. With Lean they check
+that every declaration under `lean/RSpecLean/Ruby/` or in `lean/RubyTests.lean`
 uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`
 (the check `#print axioms` performs). The Lean specs skip when `lean` or
 `lake` is absent from PATH, and fail instead when `RSPEC_LEAN_REQUIRE_LEAN=1`
-is set. CI sets it in the `lean` job, which runs the full `bundle exec rspec`
+is set. CI sets it in the `lean` job, which runs `bundle exec rspec --tag lean`
 and `bundle exec rake test` with the pinned toolchain on PATH; the `test`
 job has no Lean, so the Lean specs skip there. Finite agreement provides evidence only. It
 cannot prove that translating Ruby programs preserves their meaning.

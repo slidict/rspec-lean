@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "tempfile"
+require "minitest"
 
 # Methods read by the validator as source.
 class SampleCalculator
@@ -186,6 +187,7 @@ RSpec.describe RSpecLean::Analyzer::Validator do
       expect { validate("#{group}; #{block}; end", :increment, { num: Integer }, :rspec) }
         .to raise_error(RSpecLean::SpecificationError, /:1:/)
     end
+    stub_const("Example", Class.new)
     text = "class Example; def setup; end; assert_proof(SampleCalculator, :increment, num: Integer) " \
            "{ |num| assert_equal(num, SampleCalculator.new.increment(num)) }; end"
     expect { validate(text, :increment, { num: Integer }, :minitest) }
@@ -224,14 +226,20 @@ RSpec.describe RSpecLean::Analyzer::Validator do
 
   it "joins assignments made on both paths" do
     body = "if num >= other; r = num; else; r = other; end; expect(r).to eq(subject.max(num, other))"
-    value = proof(:max, body).obligations.first.claim.left
-    expect([value.consequent.name, value.alternative.name]).to eq(%i[num other])
+    theorem = proof(:max, body)
+    expect(theorem.obligations.first.claim.left.name).to eq(theorem.bindings.last.name)
+    value = theorem.bindings.last.value
+    expect(theorem.bindings.take(2).map { |item| item.value.name }).to eq(%i[num other])
+    expect([value.consequent.name, value.alternative.name]).to eq(theorem.bindings.take(2).map(&:name))
   end
 
   it "keeps the previous value on the skipped path" do
     body = "r = num; r = other if num > other; expect(r).to eq(num)"
-    value = proof(:max, body).obligations.first.claim.left
-    expect([value.consequent.name, value.alternative.name]).to eq(%i[other r])
+    theorem = proof(:max, body)
+    expect(theorem.obligations.first.claim.left.name).to eq(theorem.bindings.last.name)
+    value = theorem.bindings.last.value
+    expect(theorem.bindings[1].value.name).to eq(:other)
+    expect([value.consequent.name, value.alternative.name]).to eq([theorem.bindings[1].name, :r])
   end
 
   it "rejects a read with an unassigned path" do
@@ -245,15 +253,33 @@ RSpec.describe RSpecLean::Analyzer::Validator do
 
   let(:declaration) { "prove(:increment, num: Integer) { |num| expect(subject.increment(num)).to eq(num) }" }
 
-  ["def subject; end", "define_method(:described_class) {}", "shared_context('x') { subject {} }",
-   "let(:subject) {} if flag", "before { allow(x).to receive(:increment) }", "around {}",
-   "Integer.define_method(:+) {}", "Numeric.alias_method(:abs, :-@)",
-   "using Changed", "class Integer; end", "module Comparable; end", "Numeric.class_eval {}"].each do |setup|
+  ["def subject; end", "define_method(:described_class) {}", "let(:subject) {} if flag",
+   "let(name) {} if flag", "let!(:described_class) {}", "before { allow(x).to receive(:increment) }",
+   "around {}", "include_context 'external'", "include_examples 'external'", "it_behaves_like 'external'",
+   "include Helpers", "using Changed"].each do |setup|
     it "rejects #{setup}" do
-      expect { validate("#{setup}; #{declaration}", :increment, { num: Integer }, :rspec) }
+      text = "describe SampleCalculator do; #{setup}; #{declaration}; end"
+      expect { validate(text, :increment, { num: Integer }, :rspec) }
         .to raise_error(RSpecLean::SpecificationError, /unsupported/)
     end
   end
+
+  it "accepts unrelated helpers, shared definitions and sibling hooks" do
+    text = "shared_context('other') { subject {} }; describe SampleCalculator do; let(:x) { 1 }; " \
+           "context('other') { before { allow(x).to receive(:add) }; subject {} }; #{declaration}; end"
+    validate(text, :increment, { num: Integer }, :rspec)
+  end
+
+  %w[include include_context include_examples before].each do |method|
+    it "rejects configured #{method}" do
+      text = "RSpec.configure { |config| config.#{method} Helpers }; describe SampleCalculator do; #{declaration}; end"
+      expect { validate(text, :increment, { num: Integer }, :rspec) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
 
   it "rejects a stub around a Minitest declaration" do
     text = "x.stub(:add, 1) { assert_proof(SampleCalculator, :increment, num: Integer) { |num| assert(num > 0) } }"
@@ -292,5 +318,96 @@ RSpec.describe RSpecLean::Analyzer::Validator do
     allow(reader).to receive(:read).and_call_original
     allow(reader).to receive(:read).with(__FILE__).and_return(document)
     expect { proof(:increment, "expect(num).to eq(num)") }.to raise_error(RSpecLean::SpecificationError, /unsupported/)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  before { stub_const("Example", Class.new(Minitest::Test)) }
+
+  let(:assertion) do
+    "assert_proof(SampleCalculator, :increment, num: Integer) " \
+      "{ |num| assert_equal(num, SampleCalculator.new.increment(num)) }"
+  end
+
+  ["define_method(:setup) {}", "alias_method :setup, :prepare", "alias setup prepare",
+   "def before_setup; end", "def after_setup; end", "def before_teardown; end",
+   "def after_teardown; end"].each do |setup|
+    it "rejects #{setup}" do
+      text = "class Example < Minitest::Test; #{setup}; def test_x; #{assertion}; end; end"
+      expect { validate(text, :increment, { num: Integer }, :minitest) }
+        .to raise_error(RSpecLean::SpecificationError, /unsupported (def|symbol|alias)/)
+    end
+  end
+
+  it "ignores another test class's setup" do
+    text = "class Other; def setup; end; end; class Example; def test_x; #{assertion}; end; end"
+    validate(text, :increment, { num: Integer }, :minitest)
+  end
+
+  it "resolves a top-level Minitest target and constructor inside a module" do
+    stub_const("MyApp", Module.new)
+    stub_const("MyApp::Example", Class.new)
+    text = "module MyApp; class Example; def test_x; #{assertion}; end; end; end"
+    validate(text, :increment, { num: Integer }, :minitest)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  it "resolves a top-level RSpec target inside a module" do
+    stub_const("MyApp", Module.new)
+    text = "module MyApp; RSpec.describe SampleCalculator do; prove(:increment, num: Integer) " \
+           "{ |num| expect(subject.increment(num)).to eq(num) }; end; end"
+    validate(text, :increment, { num: Integer }, :rspec)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  it "rejects a test class inheriting unknown setup" do
+    stub_const("ParentTest", Class.new(Minitest::Test))
+    stub_const("ChildTest", Class.new(ParentTest))
+    text = "class ChildTest < ParentTest; assert_proof(SampleCalculator, :increment, num: Integer) " \
+           "{ |num| assert(num > 0) }; end"
+    expect { validate(text, :increment, { num: Integer }, :minitest) }
+      .to raise_error(RSpecLean::SpecificationError, /unsupported constant_read_node ParentTest/)
+  end
+
+  it "keeps 30 conditional squarings linear in the theorem" do
+    updates = 30.times.map { |i| "r = r * r if num > #{i}" }
+    theorem = proof(:increment, ["r = num", *updates, "expect(r).to eq(num)"].join("\n"))
+    expect(theorem.bindings.size).to eq(61)
+    theorem.bindings.drop(1).each_slice(2) do |square, merge|
+      expect(square.value.left).to be_a(RSpecLean::IR::Variable)
+      expect(square.value.right).to eq(square.value.left)
+      expect(merge.value.consequent.name).to eq(square.name)
+      expect(merge.value.alternative).to eq(square.value.left)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  [[Integer, :+], [Object, :!=], [BasicObject, :!]].each do |owner, name|
+    it "rejects a loaded replacement of #{owner}##{name}" do
+      spec = RSpecLean::Specification.new(SampleCalculator, :increment, { num: Integer }, proc {},
+                                          :rspec, [__FILE__, 1])
+      original = owner.instance_method(name)
+      begin
+        owner.define_method(name) { |*| false }
+        result = RSpecLean.verify(spec)
+        described_class.new.validate(spec)
+      rescue RSpecLean::SpecificationError => e
+        failure = e
+      ensure
+        owner.remove_method(name)
+        owner.define_method(name, original) if original.owner.equal?(owner)
+      end
+      expect(result.reason).to match(/core/)
+      expect(failure.message).to match(/core/)
+    end
   end
 end

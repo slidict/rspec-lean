@@ -92,7 +92,7 @@ RSpec.describe RSpecLean::Prover::Runner, "error locations" do
   end
 end
 
-RSpec.describe RSpecLean::Prover::Runner, "with Lean" do
+RSpec.describe RSpecLean::Prover::Runner, "with Lean", :lean do
   include_context "distance"
 
   include LeanToolchain::Helpers
@@ -126,7 +126,7 @@ RSpec.describe RSpecLean::Prover::Runner, "with Lean" do
   end
 end
 
-RSpec.describe RSpecLean::Prover::Runner, "proof evidence" do
+RSpec.describe RSpecLean::Prover::Runner, "proof evidence", :lean do
   include_context "distance"
 
   include LeanToolchain::Helpers

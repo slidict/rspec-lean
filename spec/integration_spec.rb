@@ -4,7 +4,8 @@ require_relative "support/integration_process"
 require_relative "support/lean_toolchain"
 
 # End-to-end checks in separate processes, one per load mode: rspec_lean only,
-# RSpec only, Minitest only. Proofs run next to ordinary examples.
+# RSpec only, Minitest only. Proofs run next to ordinary examples. Examples
+# that prove with real Lean are tagged :lean so the CI lean job runs them.
 RSpec.shared_context "with integration processes" do
   include LeanToolchain::Helpers
 
@@ -15,7 +16,7 @@ end
 RSpec.describe "Integration with rspec_lean only" do
   include_context "with integration processes"
 
-  it "proves distance, refuses the wrong methods and loads no framework" do
+  it "proves distance, refuses the wrong methods and loads no framework", :lean do
     require_lean!
 
     output = IntegrationProcess.shared
@@ -45,7 +46,7 @@ end
 RSpec.describe "Integration with RSpec only" do
   include_context "with integration processes"
 
-  it "passes only the proved example and keeps ordinary examples running" do
+  it "passes only the proved example and keeps ordinary examples running", :lean do
     require_lean!
 
     results = IntegrationProcess.rspec
@@ -76,7 +77,7 @@ end
 RSpec.describe "Integration with Minitest only" do
   include_context "with integration processes"
 
-  it "passes only the proved test and keeps ordinary tests running" do
+  it "passes only the proved test and keeps ordinary tests running", :lean do
     require_lean!
 
     results, output = IntegrationProcess.minitest
