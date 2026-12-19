@@ -1,0 +1,28 @@
+# Ruby expressions in Lean
+
+`RSpecLean.Ruby` models pure, total expressions after type and scope checking.
+It assumes the standard Ruby operators without overrides.
+
+| Ruby | Lean evaluation |
+| --- | --- |
+| Integer literals, `+`, `-`, `*`, unary minus | Unbounded `Int` with `add`, `sub`, `mul`, `neg`. |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | `lt`, `le`, `gt`, `ge`, `equal`, `unequal` decide integer relations and return `Bool`. |
+| `Integer#abs` | `abs` negates negative inputs and preserves zero and positive inputs. |
+| `!`, `&&`, `\|\|` | `logicalNot`, `logicalAnd`, `logicalOr` use Booleans only. The latter two delay the right operand until needed. |
+| `if` and ternary | `choose` evaluates only the selected branch. Both branches have the same type. Nest choices for `elsif`. |
+| Local assignment and use | `binding` evaluates the value and passes it to the remaining expression. A new binding can shadow an earlier one. |
+
+For each assertion, prove `guarded condition claim` for every input.
+The claim must be true whenever the branch condition holds. Use true
+for unconditional claims. Separately prove `reachable` for the branch
+condition over inputs so an impossible guard cannot pass verification.
+
+`distance_comm` and `distance_nonneg` prove symmetry and non-negativity
+of `(a - b).abs` for all integers. Division (`/`), remainder (`%`), general
+Ruby truthiness, side effects and exceptions are outside this model.
+
+With the pinned toolchain installed, run `lake build` for the proofs and
+examples. Run `bundle exec rspec spec/lean_source_spec.rb spec/ruby_semantics_spec.rb`
+for the source scan and offline Ruby comparison. The comparison skips when
+Lean is absent from PATH. Finite agreement provides evidence only. It
+cannot prove that translating Ruby programs preserves their meaning.
