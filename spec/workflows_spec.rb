@@ -166,3 +166,19 @@ RSpec.describe "Workflow actions" do
     expect(actions).to all(match(%r{\A[\w.-]+/[\w.-]+@\h{40}\z}))
   end
 end
+
+RSpec.describe "ci.yml installed gems" do
+  let(:job) { Workflows.jobs("ci.yml").fetch("installed-gems") }
+  let(:commands) { job.fetch("steps").filter_map { |step| step["run"] } }
+
+  it "checks both built gems" do
+    expect(job.dig("strategy", "matrix", "gem")).to contain_exactly("rspec-lean", "minitest-lean")
+  end
+
+  it "builds before checking the installed gem with Lean required" do
+    build = "bundle exec rake build"
+    check = "RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}"
+    expect(commands).to include(build, check)
+    expect(commands.index(build)).to be < commands.index(check)
+  end
+end
