@@ -9,11 +9,19 @@ require "rspec/core/rake_task"
 { rspec_lean: "rspec-lean", minitest_lean: "minitest-lean" }.each do |scope, name|
   namespace(scope) do
     Bundler::GemHelper.install_tasks(name:)
-    # Bundler's release task tags and pushes from this machine. Publishing goes
-    # only through the Release workflow, so the task refuses instead.
+    # Bundler's release task and its subtasks tag, push and publish from this
+    # machine. Publishing goes only through the Release workflow, so each refuses.
+    refusal = "Release #{name} with the Release workflow on main, not from a local checkout."
     Rake::Task["#{scope}:release"].clear
     desc "Refuse: #{name} is released by the Release workflow"
-    task(:release) { abort "Release #{name} with the Release workflow on main, not from a local checkout." }
+    task(:release) { abort refusal }
+    namespace(:release) do
+      { guard_clean: [], source_control_push: [:remote], rubygem_push: [] }.each do |subtask, args|
+        Rake::Task["#{scope}:release:#{subtask}"].clear
+        desc "Refuse: #{name} is released by the Release workflow"
+        task(subtask, args) { abort refusal }
+      end
+    end
   end
 end
 
