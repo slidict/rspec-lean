@@ -25,7 +25,8 @@ if [[ ! $gem =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
   echo "::error::Invalid gem name" >&2
   exit 1
 fi
-if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+if [[ ! $version =~ $version_pattern ]]; then
   echo "::error::Invalid version" >&2
   exit 1
 fi
@@ -36,7 +37,7 @@ response=$(mktemp)
 trap 'rm -f "$response"' EXIT
 attempt=1
 while :; do
-  if status=$(curl --silent --show-error --location --max-time 30 \
+  if status=$(curl --silent --show-error --location --connect-timeout 5 --max-time 30 \
     --output "$response" --write-out '%{http_code}' \
     "https://rubygems.org/api/v1/versions/$gem.json"); then
     :

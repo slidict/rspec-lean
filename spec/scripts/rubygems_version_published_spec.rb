@@ -17,8 +17,8 @@ RSpec.describe "scripts/rubygems-version-published.sh with a valid answer" do
   end
 
   it "prints false for a gem that was never published" do
-    out, _, status = published_check({ status: 404, body: "This rubygem could not be found." }, gem: "minitest-lean")
-    expect([out, status.success?]).to eq(["false\n", true])
+    out, err, status = published_check({ status: 404, body: "This rubygem could not be found." }, gem: "minitest-lean")
+    expect([out, err, status.success?]).to eq(["false\n", "", true])
   end
 end
 
@@ -154,5 +154,11 @@ RSpec.describe "scripts/rubygems-version-published.sh with a broken curl" do
     _, err, _, requests = check_with({ failed: 28 })
     expect(requests).to eq(3)
     expect(err).to include("Could not reach RubyGems.org")
+  end
+
+  it "reports other client errors as unreadable without retrying" do
+    out, err, status, requests = check_with({ status: 403 })
+    expect([out, status.success?, requests]).to eq(["", false, 1])
+    expect(err).to include("HTTP 403")
   end
 end

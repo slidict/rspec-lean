@@ -72,3 +72,27 @@ RSpec.describe LeanToolchain, ".run", :lean do
     expect([output, errors.strip, status.success?]).to eq(["OK", "w", true])
   end
 end
+
+RSpec.describe LeanToolchain, "timeout diagnostics" do
+  it "supports a message-only raise" do
+    expect { raise LeanToolchain::TimeoutError, "timed out" }
+      .to raise_error(LeanToolchain::TimeoutError, "timed out")
+  end
+
+  it "omits the setting when a command timeout was not supplied by the runner" do
+    error = LeanToolchain::TimeoutError.new(["lean"])
+    expect(error.message).to start_with("lean timed out")
+    expect(error.message).not_to include("RSPEC_LEAN_TIMEOUT")
+  end
+
+  it "names the default timeout setting without exposing the child environment" do
+    stub_const("LeanToolchain::TIMEOUT", 0.01)
+    env = { "UNRELATED_VARIABLE" => "unrelated-value", "UNSET_VARIABLE" => nil }
+
+    expect { described_class.run(env, RbConfig.ruby, "-e", "sleep 30", chdir: Dir.pwd) }
+      .to raise_error(LeanToolchain::TimeoutError) do |error|
+        expect(error.message).to include("timed out after 0.01s (RSPEC_LEAN_TIMEOUT)")
+        expect(error.message).not_to match(/UNRELATED_VARIABLE|unrelated-value|UNSET_VARIABLE/)
+      end
+  end
+end

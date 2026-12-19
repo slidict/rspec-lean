@@ -100,3 +100,9 @@ RSpec.describe "Single version source" do
     expect([RSpec::Lean::VERSION, Minitest::Lean::VERSION]).to all(eq(RSpecLean::VERSION))
   end
 end
+
+RSpec.describe "Lean build artifacts" do
+  it "ignores the .lake directory in Git checkouts" do
+    expect(File.readlines(File.join(BuiltGems::ROOT, ".gitignore"), chomp: true)).to include(".lake/")
+  end
+end

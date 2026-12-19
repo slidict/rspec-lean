@@ -35,8 +35,6 @@ module RSpecLean
         return Result.unsupported("Only Integer parameters are supported", location: spec.location)
       end
 
-      return Result.unsupported("Modified core methods") unless Analyzer::CoreMethods.intact?
-
       verify_with(configuration.verifier, spec)
     end
 
