@@ -9,7 +9,7 @@ module RSpecLean
       end
 
       def resolve(target, name)
-        method = target.public_instance_method(name)
+        method = find_method(target, name)
         raise SpecificationError, "#{name} belongs to #{method.owner}, not #{target}" unless method.owner == target
 
         path, line = source_position(method)
@@ -18,11 +18,17 @@ module RSpecLean
         definition = Parser::RubyParser.new(document.text, document.path).parse(line, name)
         verify_origin(method, definition.location)
         [path, line]
-      rescue NameError
-        raise SpecificationError, "Unknown public instance method #{target}##{name}"
       end
 
       private
+
+      def find_method(target, name)
+        target.public_instance_method(name)
+      rescue NameError => e
+        raise unless e.instance_of?(NameError)
+
+        raise SpecificationError, "Unknown public instance method #{target}##{name}"
+      end
 
       def source_position(method)
         path, line = method.source_location
