@@ -31,7 +31,7 @@ RSpec.describe "release.yml triggers and permissions" do
   it "grants id-token: write only to the publishing job in the release environment" do
     expect(Workflows.load("release.yml").fetch("permissions")).to eq({})
     expect(jobs.select { |_, job| job.dig("permissions", "id-token") == "write" }.keys).to eq(["release"])
-    expect(jobs.fetch("release")).to include("environment" => "release", "needs" => "check")
+    expect(jobs.fetch("release")).to include("environment" => "release", "needs" => %w[check test])
   end
 end
 
@@ -39,11 +39,10 @@ RSpec.describe "release.yml publishing" do
   let(:jobs) { Workflows.jobs("release.yml") }
   let(:steps) { jobs.fetch("release").fetch("steps") }
 
-  it "plans with the tested scripts, then tests and builds both gems" do
+  it "plans with the tested scripts, then builds both gems" do
     expect(Workflows.runs(jobs.fetch("check"))).to include('bash scripts/release-check.sh "$GITHUB_SHA"')
     expect(Workflows.runs(jobs.fetch("release")))
-      .to include("bash scripts/release-check.sh", "bundle exec rspec", "bundle exec rake test",
-                  "gem build rspec-lean.gemspec", "gem build minitest-lean.gemspec")
+      .to include("bash scripts/release-check.sh", "gem build rspec-lean.gemspec", "gem build minitest-lean.gemspec")
   end
 
   it "publishes each gem through trusted publishing only when the plan says so" do
@@ -63,18 +62,42 @@ RSpec.describe "release.yml publishing" do
 end
 
 RSpec.describe "release.yml Lean gate" do
-  let(:steps) { Workflows.jobs("release.yml").fetch("release").fetch("steps") }
+  let(:jobs) { Workflows.jobs("release.yml") }
+  let(:test_job) { jobs.fetch("test") }
+  let(:steps) { test_job.fetch("steps") }
 
-  it "installs the pinned Lean and tests both gems with Lean required before building and publishing" do
+  it "installs the pinned Lean and runs both suites with Lean required, as ci.yml's lean job does" do
     install = steps.find { |step| step["name"] == "Install Lean" }
     test = steps.find { |step| step["name"] == "Test both gems" }
-    lean = Workflows.jobs("ci.yml").fetch("lean").fetch("steps").find { |step| step["name"] == "Install Lean" }
-    expect(install.slice("env", "run")).to eq(lean.slice("env", "run"))
-    expect([install["if"], test["if"]]).to all(eq("steps.plan.outputs.needed == 'true'"))
+    lean = Workflows.jobs("ci.yml").fetch("lean")
+    ci_install = lean.fetch("steps").find { |step| step["name"] == "Install Lean" }
+    expect(install.slice("env", "run")).to eq(ci_install.slice("env", "run"))
     expect(test["env"]).to eq("RSPEC_LEAN_REQUIRE_LEAN" => "1")
-    expect(test["run"]).to include("lake build", "bundle exec rspec", "bundle exec rake test")
+    expect(test["run"]).to include("lean --version", "lake build", "bundle exec rspec", "bundle exec rake test")
     expect(steps.index(install)).to be < steps.index(test)
-    expect(steps.index(test)).to be < steps.index { |step| step["name"] == "Build both gems" }
+    expect(test_job["timeout-minutes"]).to eq(lean["timeout-minutes"])
+  end
+
+  it "runs Lean and the tests in a read-only job with no environment, before the release job" do
+    expect(test_job).to include("needs" => "check", "if" => "needs.check.outputs.needed == 'true'",
+                                "permissions" => { "contents" => "read" })
+    expect(test_job).not_to include("environment")
+    expect(jobs.fetch("release")["needs"]).to eq(%w[check test])
+  end
+end
+
+RSpec.describe "release.yml release job" do
+  let(:jobs) { Workflows.jobs("release.yml") }
+
+  it "leaves the release job with no Lean, no tests, no bundler cache and a timeout" do
+    release = jobs.fetch("release")
+    script = Workflows.runs(release)
+    expect(script).not_to match(/\blake\b|\belan\b|lean --version|bundle exec|\brake\b/)
+    expect(release.fetch("steps").map { |step| step["name"] }).not_to include("Install Lean", "Test both gems")
+    expect(release.fetch("steps").filter_map { |step| step.dig("with", "bundler-cache") }).to all(be(false))
+    expect(release.fetch("steps").any? { |step| step["uses"]&.start_with?("actions/download-artifact") }).to be(false)
+    expect(release["timeout-minutes"]).to eq(15)
+    expect(release["permissions"]).to eq("contents" => "write", "id-token" => "write")
   end
 end
 
