@@ -20,13 +20,11 @@ bundle exec rspec examples/spec/calculator_proof_spec.rb
 bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
 ```
 
-The first two run and pass today, and CI runs them.
-
-The proof files are acceptance specs for the RSpec and Minitest adapters.
-They become runnable once those adapters are integrated with Lean. Until
-then they do not pass: the verifier reports Lean verification as not
-implemented. `bundle exec rspec`, `bundle exec rake test` and CI do not run
-them.
+The first two are ordinary tests and need only Ruby. The proof files run the
+RSpec and Minitest adapters with Lean: the adapters are integrated, so each
+property is proved for real and the run needs the pinned Lean toolchain on
+PATH. The `lean` job in CI runs both proof files. `bundle exec rspec` and
+`bundle exec rake test` do not.
 
 ## One property instead of 16 cases
 

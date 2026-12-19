@@ -72,9 +72,11 @@ jobs:
         timeout-minutes: 10
       - run: bundle exec rspec --tag lean
       - run: bundle exec rake test
+      - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
 
   # Runs the ordinary RSpec and Minitest examples in examples/. The proof
-  # examples there wait for the adapters to be integrated and are not run.
+  # examples there need Lean and run in the lean job.
   examples:
     runs-on: ubuntu-latest
     permissions:
