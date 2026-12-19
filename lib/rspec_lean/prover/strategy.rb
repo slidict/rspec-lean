@@ -17,6 +17,8 @@ module RSpecLean
 
       def source
         target = @theorem.target
+        return unless supported?(target)
+
         <<~LEAN
           open scoped Classical
           noncomputable def subject #{parameters(target)} : #{TYPES.fetch(target.body.type)} := #{emit(target.body)}
@@ -25,6 +27,11 @@ module RSpecLean
       end
 
       private
+
+      def supported?(target)
+        params = target.parameters + @theorem.parameters
+        TYPES.key?(target.body.type) && params.all? { |param| TYPES.key?(param.type) }
+      end
 
       def name(key)
         "v#{key.encoding.name.unpack1('H*')}_#{key.to_s.unpack1('H*')}"

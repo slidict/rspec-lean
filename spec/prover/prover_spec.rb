@@ -53,12 +53,9 @@ RSpec.describe RSpecLean::Prover::Runner do
     end
   end
 
-  it "distinguishes missing Lean" do
-    original = ENV.fetch("PATH")
-    ENV["PATH"] = "/nonexistent"
-    expect(described_class.new.run(theorem).outcome).to eq(:lean_unavailable)
-  ensure
-    ENV["PATH"] = original
+  it "distinguishes environment failures from located proof errors" do
+    expect(simulate("echo 'no default toolchain' >&2; exit 1").outcome).to eq(:crashed)
+    expect(simulate("echo 'Proof.lean:2:3: error: failed' >&2; exit 1").outcome).to eq(:not_proved)
   end
 
   it "reports abnormal termination" do
@@ -129,5 +126,73 @@ RSpec.describe RSpecLean::Prover::Runner, "proof evidence" do
     source = "theorem claim0 : False := sorryAx False true\n#print axioms claim0"
     allow(RSpecLean::Prover::Strategy).to receive(:new).and_return(double(source:))
     expect(described_class.new.run(theorem).outcome).to eq(:forbidden)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "process setup" do
+  include_context "distance"
+
+  it "starts a Windows group and kills only the child on timeout" do
+    stub_const("File::ALT_SEPARATOR", "\\")
+    runner = described_class.new(timeout: 0.001)
+    expect(runner.send(:options, ".")).to include(new_pgroup: true)
+    expect(runner.send(:options, ".")).not_to have_key(:pgroup)
+    allow(Process).to receive(:wait2).with(123, Process::WNOHANG).and_return(nil)
+    expect(Process).to receive(:kill).with("KILL", 123)
+    expect(Process).to receive(:wait2).with(123).and_return([123, :killed])
+    expect(runner.send(:wait, 123)).to eq([:killed, true])
+  end
+
+  it "resolves a relative executable before changing directories" do
+    Dir.mktmpdir(nil, ".") do |dir|
+      path = "#{dir}/lean"
+      File.write(path, "#!/bin/sh\nexit 2", perm: 0o700)
+      expect(described_class.new(lean: path).run(theorem).status.exitstatus).to eq(2)
+    end
+  end
+
+  it "caps resource limits at the existing hard limits" do
+    skip "resource limits unavailable" unless defined?(Process::RLIMIT_CPU) && defined?(Process::RLIMIT_AS)
+
+    allow(Process).to receive(:getrlimit).and_return([1, 2])
+    expect(described_class.new.send(:options, ".")).to include(rlimit_cpu: 2, rlimit_as: 2)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "failure outcomes" do
+  include_context "distance"
+
+  it "rejects unsupported theorem parameters before spawning" do
+    extra = ir::Parameter.new(name: :extra, type: ir.type_for(String))
+    expect(Process).not_to receive(:spawn)
+    expect(described_class.new.run(theorem.with(parameters: params + [extra])).outcome).to eq(:unsupported)
+  end
+
+  it "rejects unsupported function signatures" do
+    param = params.first.with(type: ir.type_for(String))
+    function = target.with(parameters: [param], body: a.with(type: param.type))
+    simple = item.with(claim: binary(:==, a, a))
+    expect(described_class.new.run(theorem.with(target: function, obligations: [simple])).outcome).to eq(:unsupported)
+  end
+
+  it "classifies spawn errors without losing diagnostics" do
+    allow(Process).to receive(:spawn).and_raise(Errno::EACCES)
+    expect(described_class.new.run(theorem).outcome).to eq(:lean_unavailable)
+    allow(Process).to receive(:spawn).and_raise(Errno::EPERM)
+    result = described_class.new.run(theorem)
+    expect(result.outcome).to eq(:crashed)
+    expect(result.stderr).not_to be_empty
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "lookup" do
+  include_context "distance"
+
+  it "distinguishes missing Lean" do
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "/nonexistent"
+    expect(described_class.new.run(theorem).outcome).to eq(:lean_unavailable)
+  ensure
+    ENV["PATH"] = original
   end
 end

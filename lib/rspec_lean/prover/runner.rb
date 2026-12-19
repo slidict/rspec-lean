@@ -19,11 +19,13 @@ module RSpecLean
         raise ArgumentError unless timeout.positive?
 
         @timeout = timeout
-        @lean = lean
+        lean = File.path(lean)
+        @lean = lean.match?(%r{[/\\]}) ? File.expand_path(lean) : lean
       end
 
       def run(theorem)
         source = Strategy.new(theorem).source
+        return Result.new(:unsupported, nil, "", "", nil) unless source
         return Result.new(:forbidden, nil, "", "", nil) if source.match?(FORBIDDEN)
 
         Dir.mktmpdir do |dir|
@@ -55,19 +57,33 @@ module RSpecLean
 
       def execute(dir, expected)
         pid = Process.spawn([@lean, "lean"], "-j1", "Proof.lean", **options(dir))
+      rescue Errno::ENOENT, Errno::EACCES => e
+        Result.new(:lean_unavailable, nil, "", e.message, nil)
+      rescue SystemCallError => e
+        Result.new(:crashed, nil, "", e.message, nil)
+      else
+        collect(pid, dir, expected)
+      end
+
+      def collect(pid, dir, expected)
         status, expired = wait(pid)
         out = File.read("#{dir}/stdout").scrub
         err = File.read("#{dir}/stderr").scrub
         Result.new(expired ? :timeout : classify(status, "#{out}\n#{err}", expected), status, out, err, nil)
-      rescue Errno::ENOENT => e
-        Result.new(:lean_unavailable, nil, "", e.message, nil)
       end
 
       def options(dir)
-        opts = { chdir: dir, pgroup: true, out: "#{dir}/stdout", err: "#{dir}/stderr" }
-        opts[:rlimit_cpu] = @timeout.ceil + 1 if defined?(Process::RLIMIT_CPU)
-        opts[:rlimit_as] = 8 * (1024**3) if defined?(Process::RLIMIT_AS)
+        opts = { chdir: dir, out: "#{dir}/stdout", err: "#{dir}/stderr" }
+        opts[windows? ? :new_pgroup : :pgroup] = true
+        opts[:rlimit_cpu] = capped(Process::RLIMIT_CPU, @timeout.ceil + 1) if defined?(Process::RLIMIT_CPU)
+        opts[:rlimit_as] = capped(Process::RLIMIT_AS, 8 * (1024**3)) if defined?(Process::RLIMIT_AS)
         opts
+      end
+
+      def windows? = File::ALT_SEPARATOR == "\\"
+
+      def capped(resource, requested)
+        [requested, Process.getrlimit(resource).last].min
       end
 
       def wait(pid)
@@ -81,7 +97,7 @@ module RSpecLean
 
           sleep [remaining, 0.01].min
         end
-        Process.kill("KILL", -pid)
+        Process.kill("KILL", windows? ? pid : -pid)
         [Process.wait2(pid).last, true]
       end
 
@@ -89,6 +105,7 @@ module RSpecLean
         return :crashed unless [0, 1].include?(status.exitstatus)
         return :forbidden if output.match?(FORBIDDEN)
 
+        return :crashed if status.exitstatus == 1 && !output.match?(/^Proof\.lean:\d+:\d+: error\b/)
         return :not_proved unless status.success?
 
         audit(output.scan(REPORT), expected)
