@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "tmpdir"
+require_relative "child"
 require_relative "strategy"
+require_relative "toolchain"
 
 module RSpecLean
   module Prover
@@ -14,6 +17,9 @@ module RSpecLean
       FORBIDDEN = /\b(?:sorry|admit|axiom|native_decide|implemented_by|unsafe)\b/
       ALLOWED = %w[propext Classical.choice Quot.sound].freeze
       REPORT = /^'(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$/
+      LOCATED_ERROR = /^Proof\.lean:(\d+):(\d+): error\b/
+      # Bytes kept from each output stream. More than this means Lean misbehaved.
+      OUTPUT_LIMIT = 1024**2
 
       def initialize(timeout: 10, lean: "lean")
         raise ArgumentError unless timeout.positive?
@@ -28,14 +34,28 @@ module RSpecLean
         return Result.new(:unsupported, nil, "", "", nil) unless source
         return Result.new(:forbidden, nil, "", "", nil) if source.match?(FORBIDDEN)
 
-        Dir.mktmpdir do |dir|
+        within_workspace do |dir|
           File.write("#{dir}/Proof.lean", source)
-          result = execute(dir, source.scan(/^#print axioms (\w+)$/).flatten)
+          File.write("#{dir}/lean-toolchain", "#{Toolchain::NAME}\n")
+          result = execute(dir, source)
           check_instance(result, theorem)
         end
       end
 
       private
+
+      # A failed cleanup never replaces the result or an exception already raised.
+      # On Windows a file still held open by Lean cannot be removed.
+      def within_workspace
+        dir = Dir.mktmpdir
+        yield dir
+      ensure
+        begin
+          FileUtils.remove_entry(dir) if dir
+        rescue SystemCallError => e
+          warn "rspec-lean: could not remove a temporary directory: #{e.message}"
+        end
+      end
 
       # Closed comparisons have exactly one input, the empty assignment.
       def check_instance(result, theorem)
@@ -55,21 +75,36 @@ module RSpecLean
         end
       end
 
-      def execute(dir, expected)
-        pid = Process.spawn([@lean, "lean"], "-j1", "Proof.lean", **options(dir))
+      def execute(dir, source)
+        kind, lean = Toolchain.resolve(@lean)
+        return Result.new(:lean_unavailable, nil, "", lean, nil) if kind == :missing
+
+        pid = Process.spawn({ "ELAN_TOOLCHAIN" => Toolchain::NAME }, [lean, "lean"], "-j1", "Proof.lean",
+                            **options(dir))
       rescue Errno::ENOENT, Errno::EACCES => e
         Result.new(:lean_unavailable, nil, "", e.message, nil)
       rescue SystemCallError => e
         Result.new(:crashed, nil, "", e.message, nil)
       else
-        collect(pid, dir, expected)
+        collect(pid, dir, source)
       end
 
-      def collect(pid, dir, expected)
-        status, expired = wait(pid)
-        out = File.read("#{dir}/stdout").scrub
-        err = File.read("#{dir}/stderr").scrub
-        Result.new(expired ? :timeout : classify(status, "#{out}\n#{err}", expected), status, out, err, nil)
+      def collect(pid, dir, source)
+        status, expired = Child.new(pid, @timeout).wait
+        out, out_cut = output("#{dir}/stdout")
+        err, err_cut = output("#{dir}/stderr")
+        return Result.new(:timeout, status, out, err, nil) if expired
+
+        outcome = classify(status, "#{out}\n#{err}", source)
+        return Result.new(outcome, status, out, err, nil) if outcome == :proved || !(out_cut || err_cut)
+
+        Result.new(:crashed, status, out, "#{err}\nrspec-lean: Lean output exceeded #{OUTPUT_LIMIT} bytes", nil)
+      end
+
+      # Returns the text kept and whether the stream was cut.
+      def output(path)
+        text = File.open(path, "rb") { |file| file.read(OUTPUT_LIMIT + 1) }.to_s
+        [text.byteslice(0, OUTPUT_LIMIT).force_encoding(Encoding::UTF_8).scrub, text.bytesize > OUTPUT_LIMIT]
       end
 
       def options(dir)
@@ -77,6 +112,8 @@ module RSpecLean
         opts[windows? ? :new_pgroup : :pgroup] = true
         opts[:rlimit_cpu] = capped(Process::RLIMIT_CPU, @timeout.ceil + 1) if defined?(Process::RLIMIT_CPU)
         opts[:rlimit_as] = capped(Process::RLIMIT_AS, 8 * (1024**3)) if defined?(Process::RLIMIT_AS)
+        # One byte over the kept size, so a cut stream is still detectable.
+        opts[:rlimit_fsize] = capped(Process::RLIMIT_FSIZE, OUTPUT_LIMIT + 1) if defined?(Process::RLIMIT_FSIZE)
         opts
       end
 
@@ -86,29 +123,20 @@ module RSpecLean
         [requested, Process.getrlimit(resource).last].min
       end
 
-      def wait(pid)
-        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout
-        loop do
-          finished = Process.wait2(pid, Process::WNOHANG)
-          return [finished.last, false] if finished
-
-          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          break unless remaining.positive?
-
-          sleep [remaining, 0.01].min
-        end
-        Process.kill("KILL", windows? ? pid : -pid)
-        [Process.wait2(pid).last, true]
-      end
-
-      def classify(status, output, expected)
+      def classify(status, output, source)
         return :crashed unless [0, 1].include?(status.exitstatus)
         return :forbidden if output.match?(FORBIDDEN)
 
-        return :crashed if status.exitstatus == 1 && !output.match?(/^Proof\.lean:\d+:\d+: error\b/)
-        return :not_proved unless status.success?
+        return failed_proof?(output, source) ? :not_proved : :crashed if status.exitstatus == 1
 
-        audit(output.scan(REPORT), expected)
+        audit(output.scan(REPORT), source.scan(/^#print axioms (\w+)$/).flatten)
+      end
+
+      # Every error must sit inside a generated proof. Errors elsewhere, such as a
+      # failed import at 1:0, mean Lean itself is broken.
+      def failed_proof?(output, source)
+        errors = output.scan(LOCATED_ERROR).map { |line, column| [Integer(line), Integer(column)] }
+        errors.any? && Strategy.within_proofs?(source, errors)
       end
 
       def audit(reports, expected)

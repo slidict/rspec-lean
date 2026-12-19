@@ -31,6 +31,10 @@ RSpec.describe "Gemspec files" do
   let(:minitest_files) { Gem::Specification.load(File.join(root, "minitest-lean.gemspec")).files }
   let(:shared_files) { ["lib/rspec_lean.rb"] + Dir["lib/rspec_lean/**/*.rb", base: root] }
 
+  it "packages the pinned Lean toolchain the prover reads in both gems" do
+    expect([rspec_files, minitest_files]).to all(include("lean-toolchain"))
+  end
+
   it "packages shared code in rspec-lean and excludes minitest adapter" do
     expect(rspec_files).to include(*shared_files, "lib/rspec/lean.rb")
     expect(rspec_files.none? { |file| file.start_with?("lib/minitest/") }).to be(true)
