@@ -21,8 +21,10 @@ end
 ```
 
 Both need a Lean 4 toolchain: the one in [`lean-toolchain`](lean-toolchain),
-installed with elan. Using both gems in one process needs the same version of
-each; a mismatch raises `RSpecLean::Error` when the second adapter loads.
+installed with elan. Having both gems in one bundle (or installed side by side)
+needs the same version of each, even if you load only one adapter: Ruby loads
+the shared engine once, from whichever gem comes first on the load path, and an
+adapter whose version differs raises `RSpecLean::Error` when it loads.
 
 **Status: early development.** The engine proves integer methods in a small
 Ruby subset (see [Public API design](docs/design/api.md)). RubyGems.org
@@ -78,7 +80,7 @@ docker compose down
 
 1. Run **Bump Version** from `main` in the Actions tab. `auto` picks the level from commits since the current version's tag. If that tag is missing, release the pending version first or choose a manual level. If the bump branch already exists, use the existing branch.
 2. CI does not start automatically on the pull request it opens. Close and reopen it to start CI, then review and merge it.
-3. Approve the `release` environment deployment. For an unpublished version, the Release workflow installs the Lean toolchain pinned in `lean-toolchain`, runs both gems' full test suites with Lean (`RSPEC_LEAN_REQUIRE_LEAN=1`, so a missing Lean fails instead of skipping), ensures `v<version>` points to the release commit and publishes each gem that RubyGems.org does not list yet. If one gem fails after the other was published, re-run the failed release job while GitHub still allows a re-run of that run: it keeps the tag and publishes only the missing gem. Until then, the Release workflow fails on every later push to `main`. If the run can no longer be re-run, recover with a version bump: run **Bump Version** with a manual level. The gem that failed then skips the version that was only partly released.
+3. Approve the `release` environment deployment. For an unpublished version, the Release workflow first runs a read-only test job that installs the Lean toolchain pinned in `lean-toolchain` and runs both gems' full test suites with Lean (`RSPEC_LEAN_REQUIRE_LEAN=1`, so a missing Lean fails instead of skipping). Only after that passes does the release job, from its own checkout of the same commit and without Lean, build both gems, ensure `v<version>` points to the release commit and publish each gem that RubyGems.org does not list yet. If one gem fails after the other was published, re-run the failed release job while GitHub still allows a re-run of that run: it keeps the tag and publishes only the missing gem. Until then, the Release workflow fails on every later push to `main`. If the run can no longer be re-run, recover with a version bump: run **Bump Version** with a manual level. The gem that failed then skips the version that was only partly released.
 
 Releases run only through that workflow; `rake rspec_lean:release` and `rake minitest_lean:release` refuse. `rake build` builds both gems into `pkg/`. To check built gems in a clean environment, see [Installing the built gems](docs/installing-built-gems.md).
 
