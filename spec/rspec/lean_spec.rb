@@ -66,10 +66,11 @@ RSpec.describe RSpec::Lean, "declaration and defaults" do
     end.to raise_error(RSpecLean::SpecificationError, /metadata/)
   end
 
-  it "fails by default" do
+  it "fails a block without an expectation as unsupported before Lean runs" do
     execution = RSpecProofRunner.execute(Calculator, :increment, a: Integer) { |a| a }
     expect(execution.status).to eq(:failed)
-    expect(execution.exception.message).to include("Lean verification is not implemented yet")
+    expect(execution.exception).to be_a(RSpec::Expectations::ExpectationNotMetError)
+    expect(execution.exception.message).to include("Verification unsupported for Calculator#increment")
   end
 
   it "raises SpecificationError at definition time for invalid specifications" do

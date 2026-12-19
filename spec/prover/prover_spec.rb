@@ -2,6 +2,7 @@
 
 require "rspec_lean/prover/runner"
 require_relative "../support/distance"
+require_relative "../support/lean_toolchain"
 
 RSpec.describe RSpecLean::Prover::Strategy do
   include_context "distance"
@@ -30,6 +31,19 @@ RSpec.describe RSpecLean::Prover::Strategy do
   it "encodes arbitrary symbols" do
     param = ir::Parameter.new(name: :"x\naxiom bad : False", type: :integer)
     expect(described_class.new(theorem.with(parameters: params + [param])).source).not_to include("axiom bad")
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Strategy, "guard witnesses" do
+  include_context "distance"
+
+  it "tries only uniform witnesses for a guard, so a guard like a > b + 1 has none" do
+    guard = binary(:>, a, binary(:+, b, ir::Literal.new(value: 1)))
+    source = described_class.new(theorem.with(obligations: [item.with(guard:)])).source
+    witnesses = source.scan(/refine ⟨(-?\d+), \?_⟩/).flatten
+
+    expect(witnesses).to eq(%w[0 1 -1])
+    expect([0, 1, -1].none? { |value| value > value + 1 }).to be(true)
   end
 end
 
@@ -94,9 +108,10 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "with Lean", :lean do
   include_context "distance"
 
-  before do
-    skip "lean is not on PATH" unless ENV.fetch("PATH").split(":").any? { |dir| File.executable?("#{dir}/lean") }
-  end
+  include LeanToolchain::Helpers
+
+  # Skips without Lean, and fails instead when RSPEC_LEAN_REQUIRE_LEAN=1.
+  before { require_lean! }
 
   it "proves symmetry" do
     result = described_class.new.run(theorem)
@@ -127,9 +142,10 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "proof evidence", :lean do
   include_context "distance"
 
-  before do
-    skip "lean is not on PATH" unless ENV.fetch("PATH").split(":").any? { |dir| File.executable?("#{dir}/lean") }
-  end
+  include LeanToolchain::Helpers
+
+  # Skips without Lean, and fails instead when RSPEC_LEAN_REQUIRE_LEAN=1.
+  before { require_lean! }
 
   it "checks a concrete closed comparison" do
     bad = binary(:==, ir::Literal.new(value: 1), ir::Literal.new(value: 2))

@@ -17,12 +17,14 @@ module RSpecLean
       new(status: :counterexample, counterexample: value, message: message)
     end
 
-    def unsupported(reason, message: nil)
-      new(status: :unsupported, reason: reason, message: message)
+    # location is [file, line] or [file, line, column] of the unsupported source.
+    def unsupported(reason, message: nil, location: nil)
+      new(status: :unsupported, reason: reason, message: message, location: location)
     end
 
-    def error(message)
-      new(status: :error, message: message)
+    # reason names the failure, such as :lean_unavailable, :timeout or :crashed.
+    def error(message, reason: nil)
+      new(status: :error, message: message, reason: reason)
     end
   end
 
@@ -54,19 +56,15 @@ module RSpecLean
   end
 
   # Immutable verification outcome returned by a verifier.
-  Result = Data.define(:status, :counterexample, :reason, :message) do
-    def initialize(status:, counterexample: nil, reason: nil, message: nil)
+  Result = Data.define(:status, :counterexample, :reason, :message, :location) do
+    def initialize(status:, counterexample: nil, reason: nil, message: nil, location: nil)
       normalized_status = status&.to_sym
       unless RSpecLean::Result::STATUSES.include?(normalized_status)
         raise ArgumentError, "unknown result status: #{status.inspect}"
       end
 
-      super(
-        status: normalized_status,
-        counterexample: freeze_value(counterexample),
-        reason: freeze_value(reason),
-        message: freeze_value(message)
-      )
+      values = { counterexample:, reason:, message:, location: }.transform_values { |value| freeze_value(value) }
+      super(status: normalized_status, **values)
     end
 
     private

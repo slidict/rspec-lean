@@ -32,7 +32,7 @@ module RSpecLean
     def verify(spec)
       raise SpecificationError, "expected an RSpecLean::Specification" unless spec.is_a?(Specification)
       unless spec.parameters.values.all? { |type| type.equal?(Integer) }
-        return Result.unsupported("Only Integer parameters are supported")
+        return Result.unsupported("Only Integer parameters are supported", location: spec.location)
       end
 
       return Result.unsupported("Modified core methods") unless Analyzer::CoreMethods.intact?
@@ -64,3 +64,4 @@ require_relative "rspec_lean/transformer/expression_transformer"
 require_relative "rspec_lean/transformer/function_transformer"
 require_relative "rspec_lean/analyzer/type_checker"
 require_relative "rspec_lean/analyzer/validator"
+require_relative "rspec_lean/verifier"

@@ -18,7 +18,7 @@ class MinitestLeanTest < Minitest::Test
     error = assert_raises(Minitest::Assertion) do
       assert_proof(Calculator, :increment, a: Integer) { |a| a }
     end
-    assert_includes error.message, "Lean verification is not implemented yet"
+    assert_includes error.message, "Verification unsupported for Calculator#increment"
   end
 
   def test_version_and_error

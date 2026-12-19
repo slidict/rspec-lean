@@ -25,3 +25,21 @@ RSpec.describe RSpecLean::Result do
     expect { described_class.new(status: :unknown) }.to raise_error(ArgumentError)
   end
 end
+
+RSpec.describe RSpecLean::Result, "details" do
+  it "keeps the location of unsupported source and the reason for an error" do
+    unsupported = described_class.unsupported("unsupported if_node", location: ["calc.rb", 3, 5])
+    error = described_class.error("Lean is not available", reason: :lean_unavailable)
+
+    expect(unsupported.location).to eq(["calc.rb", 3, 5])
+    expect(unsupported.location).to be_frozen
+    expect([error.status, error.reason]).to eq(%i[error lean_unavailable])
+  end
+
+  it "shows the location in the unsupported failure message" do
+    spec = Struct.new(:target, :method_name).new("Calculator", :distance)
+    result = described_class.unsupported("unsupported if_node", location: ["calc.rb", 3, 5])
+    expect(RSpecLean::FailureFormatter.format(spec, result))
+      .to eq("Verification unsupported for Calculator#distance: unsupported if_node; at calc.rb:3:5")
+  end
+end

@@ -10,7 +10,7 @@ RSpec.describe RSpecLean, ".verify default verifier" do
     described_class.configuration.verifier = previous
   end
 
-  it "uses a default verifier that returns unsupported and never passes" do
+  it "uses the Lean pipeline, which reports source it cannot verify as unsupported with its location" do
     spec = RSpecLean::Dsl::Specification.build(
       target: Calculator, method_name: :increment, parameters: { a: Integer },
       body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
@@ -20,7 +20,9 @@ RSpec.describe RSpecLean, ".verify default verifier" do
 
     expect(result).to be_unsupported
     expect(result).not_to be_passed
-    expect(result.reason).to eq("Lean verification is not implemented yet")
+    # The location names no proof declaration, so the parser rejects it.
+    expect(result.reason).to include("Missing proof block")
+    expect(result.location).to match([__FILE__, Integer])
   end
 end
 

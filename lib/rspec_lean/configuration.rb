@@ -2,19 +2,29 @@
 
 module RSpecLean
   # Holds runtime configuration for RSpecLean, including the active verifier.
+  #
+  # The default verifier is the Lean pipeline. It reads `lean` (the Lean
+  # executable, found on PATH unless it is a path) and `timeout` (seconds per
+  # Lean run) when each specification is verified.
   class Configuration
-    DEFAULT_VERIFIER = lambda do |_spec|
-      Result.unsupported("Lean verification is not implemented yet")
-    end
+    DEFAULT_LEAN = "lean"
+    DEFAULT_TIMEOUT = 10
 
-    attr_accessor :verifier
+    attr_accessor :verifier, :lean, :timeout
 
     def initialize
-      @verifier = DEFAULT_VERIFIER
+      reset!
     end
 
     def reset!
-      @verifier = DEFAULT_VERIFIER
+      @lean = DEFAULT_LEAN
+      @timeout = DEFAULT_TIMEOUT
+      @verifier = method(:verify_with_lean)
+    end
+
+    # The only place that starts processes: a Prover::Runner per verification.
+    def verify_with_lean(spec)
+      Verifier.new(prover: Prover::Runner.new(timeout:, lean:)).call(spec)
     end
   end
 end

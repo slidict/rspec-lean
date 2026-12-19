@@ -4,7 +4,9 @@ require_relative "function_generator"
 
 module RSpecLean
   module Generator
-    # Statements for the prover. Defining a proposition does not assert its truth.
+    # Statements over RSpecLean.Ruby. Defining a proposition does not assert its
+    # truth. The verifier uses them only to check that a declaration can be
+    # expressed; the prover builds its own source from the IR.
     class TheoremGenerator
       def generate(theorem)
         raise SpecificationError, "expected IR theorem" unless theorem.instance_of?(IR::Theorem)
