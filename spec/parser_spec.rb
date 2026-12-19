@@ -65,3 +65,66 @@ RSpec.describe RSpecLean::Parser::SpecificationParser do
     end
   end
 end
+
+RSpec.shared_context "addition proofs" do
+  include_context "proof strings"
+
+  def proof(body)
+    "prove(:add, a: Integer, b: Integer) { |a, b| #{body} }"
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "proof validation" do
+  include_context "addition proofs"
+
+  ["assert(x)", "x = a; assert(a)"].each do |body|
+    it "rejects captured locals in #{body}" do
+      expect { parse("x = 1; #{proof(body)}", 1, %i[a b]) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+
+  ["r = r + a; assert(r)", "assert(Other.new.add(a, b))",
+   "r = b if a > 0; assert(r)", "if a > 0; r = a; else; assert(r); end",
+   "assert(subject.add(a))", "assert(subject.add(a, b, a))",
+   "assert(subject.add(a, b: b))", "assert(subject.add(a, *b))",
+   "assert(subject.add(a, **b))", "assert(subject.add(a, b, &a))", "assert(subject.add(a, b) { a })",
+   "assert(if a > b then a end)", "assert(if a > b then a; b else b end)",
+   "assert(foo(a) ? a : b)"].each do |body|
+    it "rejects #{body}" do
+      expect { parse(proof(body), 1, %i[a b]) }.to raise_error(RSpecLean::SpecificationError, /unsupported/)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "valid expressions" do
+  include_context "addition proofs"
+
+  ["assert_equal(a >= b ? a : b, a)", "assert(if a >= b then a else b end)",
+   "if a > b; r = a; else; r = b; end; assert(r)",
+   "r = a; r = b if a > b; assert(r)", "assert(subject.add(a, b))"].each do |body|
+    it "accepts #{body}" do
+      expect { parse(proof(body), 1, %i[a b]) }.not_to raise_error
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "custom subjects" do
+  include_context "proof strings"
+
+  let(:proof) { "prove(:m, a: Integer) { |a| assert(subject.m(a)) }" }
+
+  it "rejects a custom subject declared after the proof" do
+    code = "RSpec.describe(Calc) { #{proof}; subject { OtherCalc.new } }"
+    expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /custom subject/)
+  end
+
+  it "rejects an inherited named subject" do
+    code = "describe(Calc) { subject(:calc) { OtherCalc.new }; context('nested') { #{proof} } }"
+    expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /custom subject/)
+  end
+
+  it "ignores a sibling group's subject" do
+    code = "describe(Calc) { context('other') { subject { OtherCalc.new } }; #{proof} }"
+    expect { parse(code) }.not_to raise_error
+  end
+end

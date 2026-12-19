@@ -6,6 +6,8 @@ module RSpecLean
     class SpecificationParser < RubyParser
       include ProofBody
 
+      GROUPS = %i[describe context example_group fdescribe fcontext xdescribe xcontext].freeze
+
       Proof = Data.define(:method_name, :parameters, :block_parameters, :body)
 
       def parse(line, method_parameters:, target_name: nil)
@@ -16,11 +18,39 @@ module RSpecLean
           raise SpecificationError, "#{@path}:#{line}: declared, block and method parameters must match in order"
         end
 
-        validate_body(call.block, name, target || target_name)
+        reject_custom_subject(call) if call.name == :prove
+        validate_body(call.block, name, target || target_name, names)
         Proof.new(name, types, names, call.block.body)
       end
 
       private
+
+      def reject_custom_subject(call)
+        nodes(nil).each do |group|
+          next unless enclosing_group?(group, call)
+
+          subject = custom_subject(group.block.body)
+          next unless subject
+
+          raise SpecificationError, "#{@path}:#{subject.location.start_line}: custom subjects are unsupported"
+        end
+      end
+
+      def enclosing_group?(node, call)
+        node.is_a?(Prism::CallNode) && GROUPS.include?(node.name) &&
+          node.block.is_a?(Prism::BlockNode) && node.location.start_offset < call.location.start_offset &&
+          node.location.end_offset >= call.location.end_offset
+      end
+
+      def custom_subject(body)
+        stack = [body]
+        while (node = stack.pop)
+          next if node.is_a?(Prism::BlockNode)
+          return node if node.is_a?(Prism::CallNode) && node.name == :subject && node.block
+
+          stack.concat(node.child_nodes.compact)
+        end
+      end
 
       def declaration?(node, line)
         node.is_a?(Prism::CallNode) && %i[prove assert_proof].include?(node.name) &&
