@@ -1,7 +1,9 @@
 # Ruby expressions in Lean
 
 `RSpecLean.Ruby` models pure, total expressions after type and scope checking.
-It assumes the standard Ruby operators without overrides.
+It assumes the standard Ruby operators without overrides. The statements
+`RSpecLean::Generator::TheoremGenerator` writes against it are not what the
+prover proves: the prover translates the IR itself (see [Integer proofs](prover.md)).
 
 | Ruby | Lean evaluation |
 | --- | --- |

@@ -34,6 +34,19 @@ RSpec.describe RSpecLean::Prover::Strategy do
   end
 end
 
+RSpec.describe RSpecLean::Prover::Strategy, "guard witnesses" do
+  include_context "distance"
+
+  it "tries only uniform witnesses for a guard, so a guard like a > b + 1 has none" do
+    guard = binary(:>, a, binary(:+, b, ir::Literal.new(value: 1)))
+    source = described_class.new(theorem.with(obligations: [item.with(guard:)])).source
+    witnesses = source.scan(/refine ⟨(-?\d+), \?_⟩/).flatten
+
+    expect(witnesses).to eq(%w[0 1 -1])
+    expect([0, 1, -1].none? { |value| value > value + 1 }).to be(true)
+  end
+end
+
 RSpec.describe RSpecLean::Prover::Runner do
   include_context "distance"
 
