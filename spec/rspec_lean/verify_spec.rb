@@ -62,7 +62,9 @@ RSpec.describe RSpecLean, ".verify with modified core methods" do
     config = described_class.configuration
     allow(RSpecLean::Analyzer::CoreMethods).to receive(:intact?).and_return(false)
     config.verifier = config.method(:verify_with_lean)
-    expect(described_class.verify(spec)).to be_unsupported
+    result = described_class.verify(spec)
+    expect(result).to be_unsupported
+    expect(result.location).to eq(spec.location)
 
     config.verifier = ->(_received) { RSpecLean::Result.proved }
     expect(described_class.verify(spec)).to be_proved
