@@ -97,10 +97,13 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      RSPEC_LEAN_TIMEOUT: "180"
     strategy:
       fail-fast: false
       matrix:
         gem: [rspec-lean, minitest-lean]
+        ruby: ["3.2", "4.0"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,7 +111,7 @@ jobs:
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: true
-          ruby-version: "4.0"
+          ruby-version: ${{ matrix.ruby }}
       # Same steps as Dockerfile.dev: elan v4.5.0 checked against its SHA-256,
       # no default toolchain, then the toolchain pinned in lean-toolchain.
       - name: Install Lean

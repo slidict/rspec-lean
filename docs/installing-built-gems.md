@@ -11,13 +11,14 @@ sh scripts/check-installed-gems.sh minitest-lean
 
 The script installs the selected package from `pkg/` into an empty temporary
 gem home. It runs outside the checkout without Bundler and checks that the gem
-list contains the selected framework and omits the other one. It removes its
-temporary project and gem home on exit.
+list contains the selected framework. Requiring the other adapter must raise
+`LoadError`. The script removes its temporary project and gem home on exit.
 
 Put the Lean version pinned in [lean-toolchain](../lean-toolchain) on `PATH` to
 run the proof checks. Without Lean, the script runs the install, dependency
 and ordinary test checks and reports a skip. Set `RSPEC_LEAN_REQUIRE_LEAN=1`
-to make missing Lean an error, as in CI.
+to make missing Lean an error. Set `RSPEC_LEAN_TIMEOUT` to override the
+per-proof timeout in seconds. CI requires Lean and uses 180 seconds.
 
 ## Calculator
 
@@ -37,6 +38,8 @@ Only the proof covers all integers within the stated
 
 ## RSpec
 
+`cases.rb` runs the 16 ordinary tests.
+
 ```ruby
 require "rspec/lean"
 require_relative "calculator"
@@ -47,7 +50,20 @@ RSpec.describe Calculator do
       raise "incorrect distance" unless Calculator.new.distance(a, b) == (a - b).abs
     end
   end
+end
+```
 
+`proof.rb` runs one proof.
+
+```ruby
+require "rspec/lean"
+require_relative "calculator"
+
+if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
+  RSpecLean.configuration.timeout = Integer(timeout)
+end
+
+RSpec.describe Calculator do
   prove :distance, a: Integer, b: Integer do |a, b|
     expect(Calculator.new.distance(a, b)).to eq((a - b).abs)
   end
@@ -55,6 +71,8 @@ end
 ```
 
 ## Minitest
+
+`cases.rb` runs the 16 ordinary tests.
 
 ```ruby
 require "minitest/autorun"
@@ -67,8 +85,22 @@ class DistanceTest < Minitest::Test
       assert_equal (a - b).abs, Calculator.new.distance(a, b)
     end
   end
+end
+```
 
-  def test_distance_proof
+`proof.rb` runs one proof.
+
+```ruby
+require "minitest/autorun"
+require "minitest/lean"
+require_relative "calculator"
+
+if (timeout = ENV["RSPEC_LEAN_TIMEOUT"])
+  RSpecLean.configuration.timeout = Integer(timeout)
+end
+
+class DistanceProofTest < Minitest::Test
+  def test_distance
     assert_proof Calculator, :distance, a: Integer, b: Integer do |a, b|
       assert_equal (a - b).abs, Calculator.new.distance(a, b)
     end
@@ -78,21 +110,22 @@ end
 
 ## A violation outside the 16 pairs
 
-Replace `distance` in `Calculator` with this version:
+The second project uses this `calculator.rb` with the same test and proof files:
 
 ```ruby
-def distance(a, b)
-  if a == 1_000_000 && b == 0
-    0
-  elsif a >= b
-    a - b
-  else
-    b - a
+class Calculator
+  def distance(a, b)
+    if a == 1_000_000 && b == 0
+      0
+    elsif a >= b
+      a - b
+    else
+      b - a
+    end
   end
 end
 ```
 
-The script runs the ordinary cases and the proof separately for each
-implementation. With the original implementation, all 16 cases and the
-proof pass. With the replacement, all 16 cases still pass, and the proof
-fails with a nonzero status and `Verification unproved for Calculator#distance`.
+With the original implementation, all 16 cases and the proof pass. With the
+replacement, all 16 cases still pass, and the proof fails with a nonzero status
+and `Verification unproved for Calculator#distance`.

@@ -168,17 +168,30 @@ RSpec.describe "Workflow actions" do
 end
 
 RSpec.describe "ci.yml installed gems" do
-  let(:job) { Workflows.jobs("ci.yml").fetch("installed-gems") }
-  let(:commands) { job.fetch("steps").filter_map { |step| step["run"] } }
+  let(:jobs) { Workflows.jobs("ci.yml") }
+  let(:job) { jobs.fetch("installed-gems") }
+  let(:steps) { job.fetch("steps") }
+  let(:check) { "RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
 
-  it "checks both built gems" do
-    expect(job.dig("strategy", "matrix", "gem")).to contain_exactly("rspec-lean", "minitest-lean")
+  it "checks both built gems on the oldest and newest Ruby versions in CI" do
+    expect(job.dig("strategy", "matrix")).to eq("gem" => %w[rspec-lean minitest-lean], "ruby" => %w[3.2 4.0])
+    ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
+    expect(ruby_setup.dig("with", "ruby-version")).to eq("${{ matrix.ruby }}")
   end
 
   it "builds before checking the installed gem with Lean required" do
+    commands = steps.filter_map { |step| step["run"] }
     build = "bundle exec rake build"
-    check = "RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}"
     expect(commands).to include(build, check)
     expect(commands.index(build)).to be < commands.index(check)
+  end
+
+  it "installs the same Lean before checking the installed gem" do
+    lean = jobs.fetch("lean")
+    install = steps.find { |step| step["name"] == "Install Lean" }
+    expect(install).to be_a(Hash)
+    expect(install).to eq(lean.fetch("steps").find { |step| step["name"] == "Install Lean" })
+    expect(steps.index(install)).to be < steps.index { |step| step["run"] == check }
+    expect(job.fetch("env")).to include("RSPEC_LEAN_TIMEOUT" => "180")
   end
 end
