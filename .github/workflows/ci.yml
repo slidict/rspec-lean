@@ -28,3 +28,20 @@ jobs:
       - run: bundle exec rake test
       - run: gem build rspec-lean.gemspec
       - run: gem build minitest-lean.gemspec
+
+  # Runs the ordinary RSpec and Minitest examples in examples/. The proof
+  # examples there wait for the adapters to be integrated and are not run.
+  examples:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          ruby-version: "4.0"
+      - run: bundle exec rspec examples/spec/calculator_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_test.rb
