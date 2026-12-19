@@ -10,7 +10,15 @@ It assumes the standard Ruby operators without overrides.
 | `Integer#abs` | `abs` negates negative inputs and preserves zero and positive inputs. |
 | `!`, `&&`, `\|\|` | `logicalNot`, `logicalAnd`, `logicalOr` use Booleans only. The latter two delay the right operand until needed. |
 | `if` and ternary | `choose` evaluates only the selected branch. Both branches have the same type. Nest choices for `elsif`. |
-| Local assignment and use | `binding` evaluates the value and passes it to the remaining expression. A new binding can shadow an earlier one. |
+| Straight-line local assignment and use | `binding` evaluates the value and passes it to the remaining expression. A new binding can shadow an earlier one. |
+
+Only straight-line assignments, outside any `if`, ternary, `&&` or `||`
+operand, map to `binding`. In Ruby an assignment inside a branch stays
+visible after the branch: with `a = 5`,
+`b = 0; if a > 0 then b = a else b = 1 end; b` returns 5, while a binding
+scoped to the branch would leave `b` as 0. Assignments inside a branch,
+and any reassignment whose value would escape a branch, are outside the
+supported subset, and the front end must reject them.
 
 For each assertion, prove `guarded condition claim` for every input.
 The claim must be true whenever the branch condition holds. Use true
