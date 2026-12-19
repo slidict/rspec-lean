@@ -1,0 +1,283 @@
+# frozen_string_literal: true
+
+require_relative "environment"
+require_relative "core_methods"
+
+module RSpecLean
+  module Analyzer
+    # Keep the declaration receiver and framework available during parsing.
+    class DeclarationParser < Parser::SpecificationParser
+      include Environment
+
+      SYNTAX = { rspec: :prove, minitest: :assert_proof }.freeze
+
+      HOOKS = %i[setup teardown before_setup after_setup before_teardown after_teardown
+                 before after around prepend_before append_before prepend_after append_after
+                 allow allow_any_instance_of receive receive_messages stub stub_chain].freeze
+      DEFINERS = %i[define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
+
+      def proof(spec)
+        check_environment
+        @spec = spec
+        parse(spec.location.last, method_parameters: spec.parameters.keys, target_name: spec.target.name)
+      end
+
+      private
+
+      def validate_body(block, name, target, parameters)
+        check_setup(@root)
+        super
+      end
+
+      def reject_custom_subject(call)
+        super
+        groups = nodes(nil).grep(Prism::CallNode).select do |node|
+          GROUPS.include?(node.name) && wraps_proof?(node, call)
+        end
+        groups.reverse_each do |group|
+          name = arguments(group).first
+          next unless name.is_a?(Prism::ConstantReadNode) || name.is_a?(Prism::ConstantPathNode)
+
+          unsupported(name) unless matches_target?(name)
+          break
+        end
+      end
+
+      def matches_target?(node)
+        constant(node)
+        BasicObject.instance_method(:equal?).bind_call(resolve_path(node.full_name), @spec.target)
+      end
+
+      def check_setup(node)
+        return if node.equal?(@proof_call) || unrelated?(node)
+
+        check_definition(node)
+        node.compact_child_nodes.each { |child| check_setup(child) }
+      end
+
+      def check_definition(node)
+        case node
+        when Prism::DefNode then unsupported(node) if HOOKS.include?(node.name)
+        when Prism::AliasMethodNode then reject_hook(node.new_name)
+        when Prism::CallNode then check_setup_call(node)
+        when Prism::ClassNode then check_parent(node.superclass) unless rspec?
+        end
+      end
+
+      def unrelated?(node)
+        return false if enclosing?(node, @proof_call)
+        return true if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+        return false unless node.is_a?(Prism::CallNode) && node.block
+
+        (GROUPS + %i[it specify example shared_context shared_examples let let!]).include?(node.name)
+      end
+
+      def check_parent(parent)
+        return unless parent
+
+        constant(parent)
+        base = resolve_path(parent.full_name)
+        return if BasicObject.instance_method(:equal?).bind_call(base, resolve_path("::Minitest::Test"))
+
+        unsupported(parent)
+      end
+
+      def check_setup_call(node)
+        unsupported(node) if HOOKS.include?(node.name)
+        unsupported(node) if %i[include include_context include_examples it_behaves_like prepend].include?(node.name)
+        return unless DEFINERS.include?(node.name)
+
+        args = arguments(node)
+        args = args.take(1) unless %i[attr_reader attr_accessor].include?(node.name)
+        args.each { |arg| reject_hook(arg) }
+      end
+
+      def reject_hook(arg)
+        unsupported(arg) unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+        unsupported(arg) if HOOKS.include?(arg.unescaped.to_sym)
+      end
+
+      def declaration(call)
+        name, types, target = super
+        unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
+        unsupported(call) if target && !matches_target?(target)
+        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
+        [name, types, target]
+      end
+    end
+
+    # Normalize the two assertion grammars after parser shape validation.
+    module Claims
+      private
+
+      def claim(node)
+        args = node.arguments.arguments
+        return expectation(node, args.first) if @spec.syntax == :rspec
+
+        assertion(node, args)
+      end
+
+      def assertion(node, args)
+        case node.name
+        when :assert then expression(args.first)
+        when :assert_equal then equality(args.last, args.first, node)
+        when :assert_operator then comparison(args[1].unescaped.to_sym, args.first, args.last, node)
+        else reject_node(node)
+        end
+      end
+
+      def expectation(node, matcher)
+        reject_node(node) unless node.name == :to
+        actual = node.receiver.arguments.arguments.first
+        expected = matcher.arguments.arguments.first
+        return equality(actual, expected, node) if matcher.name == :eq
+
+        comparison(matcher.name, actual, expected, node)
+      end
+
+      def equality(actual, expected, node)
+        return expression(actual) if expected.is_a?(Prism::TrueNode)
+
+        comparison(:==, actual, expected, node)
+      end
+
+      def comparison(operator, left, right, node)
+        IR::Binary.new(operator, expression(left), expression(right), location(node))
+      end
+    end
+
+    # Keep existing bindings immutable so later assignments cannot change earlier claims.
+    class ProofTransformer
+      include Transformer::Located
+      include Claims
+
+      def initialize(spec, target)
+        @spec = spec
+        @target = target
+        @path = spec.location.first
+        @scope = target.parameters.to_h { |param| [param.name, param.type] }
+        @used = @scope.dup
+        @bindings = []
+        @obligations = []
+      end
+
+      def transform(body)
+        statements(body, nil)
+        located(body) do
+          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body))
+        end
+      end
+
+      private
+
+      def expression(node)
+        Transformer::ExpressionTransformer.new(@path, @scope, target: @target, spec: @spec).transform(node)
+      end
+
+      def statements(body, guard)
+        body&.body&.each do |node|
+          located(node) do
+            case node
+            when Prism::IfNode then branch(node, guard)
+            when Prism::LocalVariableWriteNode then bind(node.name, expression(node.value), location(node))
+            else @obligations << IR::Obligation.new(claim(node), guard, location(node))
+            end
+          end
+        end
+      end
+
+      def bind(name, value, loc)
+        key = name
+        index = @bindings.size
+        while @used.key?(key)
+          key = :"binding_#{index}"
+          index += 1
+        end
+        @used[key] = true
+        @bindings << IR::Binding.new(key, value, loc)
+        @scope[name] = IR::Variable.new(key, value.type, loc)
+      end
+
+      def branch(node, guard)
+        condition = expression(node.predicate)
+        negative = IR::Unary.new(:!, condition, location(node))
+        outer = @scope
+        @scope = outer.dup
+        statements(node.statements, combine(guard, condition))
+        positive = @scope
+        @scope = outer.dup
+        alternative(node, combine(guard, negative))
+        merge_paths(positive, condition, location(node))
+      end
+
+      def merge_paths(positive, condition, loc)
+        @scope.select! { |name, _| positive.key?(name) }
+        @scope.each do |name, negative|
+          value = positive.fetch(name)
+          next if value.equal?(negative)
+
+          yes = reference(name, value, loc)
+          no = reference(name, negative, loc)
+          bind(name, IR::Conditional.new(condition, yes, no, loc), loc)
+        end
+      end
+
+      def reference(name, value, loc)
+        value.is_a?(IR::Expression) ? value : IR::Variable.new(name, value, loc)
+      end
+
+      def alternative(node, guard)
+        other = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+        case other
+        when Prism::IfNode then located(other) { branch(other, guard) }
+        when Prism::ElseNode then statements(other.statements, guard)
+        end
+      end
+
+      def combine(guard, condition)
+        guard ? IR::Binary.new(:"&&", guard, condition, condition.location) : condition
+      end
+    end
+
+    # Read source without invoking the method, instantiating the class or yielding.
+    class Validator
+      def validate(spec)
+        path, line = spec.location
+        check_environment(spec.target)
+        target = function(spec)
+        proof = declaration(spec, path)
+        theorem = ProofTransformer.new(spec, target).transform(proof.body)
+        TypeChecker.new.check(theorem, spec)
+      rescue SpecificationError => e
+        raise if e.message.match?(/:\d+:/)
+
+        raise SpecificationError, "#{path}:#{line}: #{e.message}"
+      end
+
+      private
+
+      def declaration(spec, path)
+        document = Source::SourceReader.read(path)
+        DeclarationParser.new(document.text, path).proof(spec)
+      end
+
+      def check_environment(klass)
+        raise SpecificationError, "unsupported core method replacement" unless CoreMethods.intact?
+
+        raise SpecificationError, "expected a named class" unless klass.is_a?(Class) && klass.name
+        return if klass.instance_method(:initialize).owner == BasicObject && klass.method(:new).owner == Class
+
+        raise SpecificationError, "unsupported initialization"
+      end
+
+      def function(spec)
+        path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name)
+        document = Source::SourceReader.read(path)
+        parser = ImplementationParser.new(document.text, path)
+        parser.check_environment
+        node = parser.parse(line, spec.method_name)
+        Transformer::FunctionTransformer.new(path).transform(node, spec)
+      end
+    end
+  end
+end

@@ -35,7 +35,14 @@ module RSpecLean
         return Result.unsupported("Only Integer parameters are supported")
       end
 
-      verifier = configuration.verifier
+      return Result.unsupported("Modified core methods") unless Analyzer::CoreMethods.intact?
+
+      verify_with(configuration.verifier, spec)
+    end
+
+    private
+
+    def verify_with(verifier, spec)
       raise VerificationError, "configured verifier must respond to call" unless verifier.respond_to?(:call)
 
       result = call_verifier(verifier, spec)
@@ -44,8 +51,6 @@ module RSpecLean
       result
     end
 
-    private
-
     def call_verifier(verifier, spec)
       verifier.call(spec)
     rescue StandardError => e
@@ -53,3 +58,9 @@ module RSpecLean
     end
   end
 end
+
+require_relative "rspec_lean/ir/theorem"
+require_relative "rspec_lean/transformer/expression_transformer"
+require_relative "rspec_lean/transformer/function_transformer"
+require_relative "rspec_lean/analyzer/type_checker"
+require_relative "rspec_lean/analyzer/validator"
