@@ -131,6 +131,30 @@ module RSpecLean
     end
   end
 
+  RSpec.describe IR::Function do
+    include_context "calculator IR"
+
+    let(:recursive) { call(:max, a, b) }
+
+    it "rejects direct recursion" do
+      expect { described_class.new(:max, params, recursive) }.to raise_error(SpecificationError)
+    end
+
+    it "rejects a call in a conditional branch" do
+      body = IR::Conditional.new(nonnegative, zero, recursive)
+      expect { described_class.new(:max, params, body) }.to raise_error(SpecificationError)
+    end
+
+    it "rejects a call in a let binding" do
+      body = IR::Let.new(:result, recursive, result)
+      expect { described_class.new(:max, params, body) }.to raise_error(SpecificationError)
+    end
+
+    it "rejects a call inside an operator" do
+      expect { described_class.new(:max, params, binary(:+, a, recursive)) }.to raise_error(SpecificationError)
+    end
+  end
+
   RSpec.describe IR::Theorem do
     include_context "calculator IR"
 
