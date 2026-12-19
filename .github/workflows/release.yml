@@ -70,7 +70,7 @@ jobs:
           published=$(VERSION="$version" bash scripts/rubygems-version-published.sh)
           if [ "$published" = true ]; then
             needed=false
-            summary="$tag is already published; nothing to release."
+            summary="$tag is already published on RubyGems.org; skipping gem publication."
           else
             needed=true
             summary="$tag is unpublished; releasing it after the \`release\` environment approval."
@@ -173,3 +173,72 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: gem push "minitest-lean-$VERSION.gem"
+
+  draft:
+    if: github.event_name == 'push'
+    concurrency:
+      group: rspec-lean-release-notes
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
+        with:
+          config-name: release-drafter.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-notes:
+    needs: [check, release, draft]
+    # A rerun can skip the gem job after RubyGems accepted the version.
+    if: |
+      !cancelled() &&
+      needs.check.result == 'success' &&
+      needs.check.outputs.gem == 'rspec-lean' &&
+      (needs.draft.result == 'success' || github.event_name == 'workflow_dispatch') &&
+      (needs.release.result == 'success' ||
+       (needs.release.result == 'skipped' && needs.check.outputs.needed == 'false'))
+    concurrency:
+      group: rspec-lean-release-notes
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the existing tag and published releases
+        id: notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          refs=$(git ls-remote --sort=refname origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          # Prefer the peeled commit for annotated tags.
+          target=$(awk 'END {print $1}' <<< "$refs")
+          if [ "$target" != "$GITHUB_SHA" ]; then
+            if [ "${{ needs.check.outputs.needed }}" = true ]; then
+              echo "::error::Expected $TAG at $GITHUB_SHA"
+              exit 1
+            fi
+            echo "No release tag at this commit. Keeping the draft."
+            exit 0
+          fi
+          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            ruby scripts/release_published.rb "$TAG")
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: steps.notes.outputs.published == 'false'
+        with:
+          config-name: release-drafter.yml
+          commitish: ${{ github.sha }}
+          publish: true
+          tag: ${{ needs.check.outputs.tag }}
+          name: ${{ needs.check.outputs.tag }}
