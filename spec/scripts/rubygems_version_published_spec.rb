@@ -17,8 +17,8 @@ RSpec.describe "scripts/rubygems-version-published.sh with a valid answer" do
   end
 
   it "prints false for a gem that was never published" do
-    out, _, status = published_check({ status: 404, body: "This rubygem could not be found." }, gem: "minitest-lean")
-    expect([out, status.success?]).to eq(["false\n", true])
+    out, err, status = published_check({ status: 404, body: "This rubygem could not be found." }, gem: "minitest-lean")
+    expect([out, err, status.success?]).to eq(["false\n", "", true])
   end
 end
 

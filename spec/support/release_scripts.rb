@@ -46,6 +46,7 @@ module ReleaseScripts
     status=$(cat "$dir/$key.status")
     printf '%s' "$status"
     if [ "$fail_http" = true ] && [ "$status" -ge 400 ]; then
+      echo "curl: (22) HTTP $status" >&2
       exit 22
     fi
   SH
