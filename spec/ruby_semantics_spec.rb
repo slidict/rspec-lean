@@ -2,7 +2,7 @@
 
 require_relative "support/lean_toolchain"
 
-RSpec.describe "Lean Ruby semantics" do
+RSpec.describe "Lean Ruby semantics", :lean do
   include LeanToolchain::Helpers
 
   let(:root) { File.expand_path("..", __dir__) }
@@ -20,7 +20,7 @@ RSpec.describe "Lean Ruby semantics" do
   it "agrees with Ruby on boundary values" do
     require_lean!
 
-    run_lake("build")
+    run_lake("build", "--wfail")
     expressions, results = cases.transpose
     source = ["import RSpecLean.Ruby.Semantics", "open RSpecLean.Ruby"]
     source.concat(expressions.map { |expression| "#eval #{expression}" })

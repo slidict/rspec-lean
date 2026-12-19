@@ -17,9 +17,12 @@ A callable set via `RSpecLean.configure { |config| config.verifier = verifier }`
 receives the specification and returns an `RSpecLean::Result`.
 
 The default verifier is `RSpecLean::Verifier`. It resolves the method and reads
-its source, parses it with Prism, transforms it to IR, type-checks it, generates
-the Lean statements and proves the obligations with `RSpecLean::Prover::Runner`
-(see [Integer proofs](../prover.md)). `config.lean` names the Lean executable
+its source, parses it with Prism, transforms it to IR and type-checks it. It
+then checks that the IR can be expressed as Lean statements
+(`RSpecLean::Generator::TheoremGenerator`); the generated text is discarded.
+`RSpecLean::Prover::Runner` receives the IR theorem and translates it itself
+through its strategy, so Lean proves the strategy's source, not the generated
+`RSpecLean.Ruby` statements (see [Integer proofs](../prover.md)). `config.lean` names the Lean executable
 (default `lean` on PATH) and `config.timeout` limits each Lean run in seconds
 (default 10). Only the prover starts processes or writes temporary files.
 
@@ -219,11 +222,15 @@ is never ignored or executed.
 
 RSpec `subject` and Minitest `Class.new` are syntactic receivers for a stateless
 instance method. Verification creates no instance. Reject custom subjects,
-`let`, mocks, `setup`, instance variables, dynamic dispatch and initialization
-logic. Monkey-patched core methods and custom input classes are outside scope.
+shared context imports, mocks, setup hooks, instance variables, dynamic dispatch
+and initialization logic. Literal `let` names unrelated to the receiver are allowed.
+Verification checks the owners and native implementations of Integer and Boolean
+operators, including inherited equality and negation. It rejects replacements.
+MRI may expose a native numeric operation through a VM delegate to C.
+Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of
-standard Ruby Integer semantics. Lean must check generated proofs offline
+standard Ruby Integer semantics. Lean must check the prover's generated proofs offline
 without `sorry` or unverified axioms. A configured verifier is trusted to
 report its result honestly.
 

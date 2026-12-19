@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "minitest"
 require_relative "../support/calculator"
 
 # The pipeline with fake stages: no source files, no Lean.
@@ -64,6 +65,32 @@ RSpec.describe RSpecLean::Verifier do
   end
 end
 
+RSpec.describe RSpecLean::Verifier, ".unsupported locations" do
+  include VerifierDoubles
+
+  {
+    "lib/a.rb:12: reason" => ["reason", ["lib/a.rb", 12]],
+    "lib/a.rb:12:3: reason" => ["reason", ["lib/a.rb", 12, 3]],
+    "C:/x/a.rb:12:3: reason" => ["reason", ["C:/x/a.rb", 12, 3]],
+    "no location here" => ["no location here", ["proofs.rb", 4]]
+  }.each do |message, expected|
+    it "reads the location of #{message.inspect}" do
+      result = described_class.unsupported(message, spec)
+      expect([result.reason, result.location]).to eq(expected)
+    end
+  end
+
+  it "parses an adversarial message in linear time" do
+    message = "a:9: #{'a:9: a' * 50_000}"
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    result = described_class.unsupported(message, spec)
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    expect(result.location).to eq(["a", 9])
+    expect(elapsed).to be < 1
+  end
+end
+
 RSpec.describe RSpecLean::Verifier, ".interpret for proof outcomes" do
   include VerifierDoubles
 
@@ -123,6 +150,8 @@ RSpec.describe RSpecLean::Configuration do
   end
 
   it "builds the runner from the current settings for each verification" do
+    # The validator resolves the fixture's test class only once it is loaded.
+    stub_const("CalculatorProofTest", Class.new(Minitest::Test))
     config = described_class.new
     config.lean = "/nonexistent/lean"
     spec = RSpecLean::Dsl::Specification.build(

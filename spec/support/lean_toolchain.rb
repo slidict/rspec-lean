@@ -16,8 +16,13 @@ module LeanToolchain
   WINDOWS_EXTENSIONS = %w[.COM .EXE .BAT .CMD].freeze
   # Lean source text that leaves a proof unchecked: holes, native evaluation,
   # declarations the kernel trusts, and debug options such as debug.skipKernelTC.
-  SOURCE_HOLES = /\b(?:sorry|sorryAx|axiom|admit|extern|implemented_by|unsafe|opaque|native_decide|native|
+  SOURCE_HOLES = /\b(?:sorry|sorryAx|axiom|stop|admit\w*|extern|implemented_by|unsafe|opaque|native_decide|native|
                   ofReduceBool|ofReduceNat|skipKernelTC)\b|\bdebug\./x
+  # Keep custom elaborators and executable commands out of proof sources.
+  META_COMMANDS = /\bimport\s+(?:all\s+)?Lean\b|
+                   \b(?:elab|elab_rules|run_cmd|run_elab|run_tac|macro|macro_rules|syntax|declare_syntax_cat|
+                   initialize|builtin_initialize|meta|notation|infix[lr]?|prefix|postfix|attribute)\b|
+                   \#(?:eval|reduce|compile)\b/x
   # Lake settings that pass options to Lean or load native code into it.
   CONFIG_HOLES = /\b(?:leanOptions|moreLeanArgs|weakLeanArgs|moreServerOptions|moreServerArgs|plugins|
                   loadDynlibs|dynlibs|skipKernelTC)\b|\bdebug\./x
@@ -73,14 +78,25 @@ module LeanToolchain
   end
 
   # Runs a command and returns [stdout, stderr, status]. On timeout the whole
-  # process group is killed and TimeoutError is raised with the command's stderr.
+  # process tree is killed and TimeoutError is raised with the command's stderr.
   def run(*command, chdir:, input: "", timeout: TIMEOUT)
     Open3.popen3(*command, chdir: chdir, **process_group) do |stdin, stdout, stderr, wait|
-      readers = [stdout, stderr].map { |io| Thread.new { io.read } }
+      readers = read_streams(stdout, stderr)
       write_input(stdin, input)
       stop(wait, timeout, command, readers[1])
       [readers[0].value, readers[1].value, wait.value]
+    ensure
+      cleanup(wait, readers)
     end
+  end
+
+  def read_streams(*streams)
+    streams.map { |io| Thread.new { io.read } }
+  end
+
+  def cleanup(wait, readers)
+    kill(wait.pid) unless wait.join(0)
+    readers&.each(&:kill)
   end
 
   def process_group
@@ -104,7 +120,10 @@ module LeanToolchain
   end
 
   def kill(pid)
-    Process.kill("KILL", Gem.win_platform? ? pid : -pid)
+    return Process.kill("KILL", -pid) unless Gem.win_platform?
+
+    killed = system("taskkill", "/T", "/F", "/PID", pid.to_s, out: File::NULL, err: File::NULL)
+    Process.kill("KILL", pid) unless killed
   rescue Errno::ESRCH
     nil
   end

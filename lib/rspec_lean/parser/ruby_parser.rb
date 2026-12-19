@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require "prism"
-
 module RSpecLean
   module Parser
     # Index candidates by syntax and source position without loading the file.
     class RubyParser
       def initialize(text, path)
+        require "prism"
+
         @path = path
         result = Prism.parse(text, filepath: path)
         error = result.errors.first
@@ -16,12 +16,22 @@ module RSpecLean
       end
 
       def parse(line, name)
+        reject_dynamic_definition(line)
         unique(line, "instance def #{name}", skip: Prism::SingletonClassNode) do |node|
           node.is_a?(Prism::DefNode) && node.location.start_line == line && node.name == name && !node.receiver
         end
       end
 
       private
+
+      def reject_dynamic_definition(line)
+        nodes(nil).grep(Prism::CallNode).each do |call|
+          next unless %i[define_method class_eval module_eval].include?(call.name)
+          next unless call.location.start_line == line
+
+          unsupported(call)
+        end
+      end
 
       def unique(line, label, skip: nil, &)
         matches = nodes(skip).select(&)

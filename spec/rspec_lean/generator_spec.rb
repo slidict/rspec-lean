@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "open3"
 require "rspec_lean/generator/theorem_generator"
+require_relative "../support/lean_toolchain"
 
 RSpec.shared_context "typed distance" do
   let(:ir) { RSpecLean::IR }
@@ -53,20 +53,19 @@ RSpec.describe RSpecLean::Generator::TheoremGenerator do
       expect(source).to eq(File.read(file))
     end
   end
+end
+
+RSpec.describe RSpecLean::Generator::TheoremGenerator, :lean do
+  include LeanToolchain::Helpers
+
+  let(:root) { File.expand_path("../..", __dir__) }
 
   it "checks every statement with Lean offline" do
-    paths = ENV.fetch("PATH").split(File::PATH_SEPARATOR)
-    skip "Lean is not on PATH" unless paths.any? { |dir| File.executable?(File.join(dir, "lean")) }
-
-    check_lake("build")
-    Dir[File.expand_path("../fixtures/lean/*.lean", __dir__)].each do |file|
-      check_lake("env", "lean", file)
+    require_lean!
+    run_lake("build", "--wfail")
+    Dir[File.join(root, "spec/fixtures/lean/*.lean")].each do |file|
+      run_lake("env", "lean", file)
     end
-  end
-
-  def check_lake(*args)
-    output, status = Open3.capture2e("lake", *args, chdir: File.expand_path("../..", __dir__))
-    expect(status).to be_success, output
   end
 end
 

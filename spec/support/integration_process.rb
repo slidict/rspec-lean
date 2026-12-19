@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require "json"
-require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "lean_toolchain"
 
 # Runs a Ruby process with only the repository's lib and the installed gems on
 # the load path, outside Bundler, so it loads exactly what it requires.
@@ -19,17 +19,18 @@ module IntegrationProcess
       config.lean = ENV.fetch("INTEGRATION_LEAN", config.lean)
       config.timeout = Float(ENV.fetch("INTEGRATION_TIMEOUT", config.timeout))
     end
-    fixture = File.join(ARGV[0], "minitest_proofs.rb")
+    fixture = File.join(ARGV[0], "rspec_proofs.rb")
     lines = File.readlines(fixture)
     labels = %w[IntegrationCalculator#distance OffByOneCalculator#increment TrappedDistance#distance
                 EarlyReturnDistance#distance]
     results = labels.to_h do |label|
       name, method = label.split("#")
       target = Object.const_get(name)
-      line = lines.index { |text| text.include?("assert_proof \#{name}, :\#{method}") } + 1
+      group = lines.index { |text| text.start_with?("RSpec.describe \#{name} do") }
+      line = lines.each_index.find { |index| index > group && lines[index].include?("prove :\#{method},") } + 1
       parameters = target.instance_method(method).parameters.to_h { |_, param| [param, Integer] }
       spec = RSpecLean::Specification.new(target:, method_name: method.to_sym, parameters:, body: proc {},
-                                          syntax: :minitest, location: [fixture, line])
+                                          syntax: :rspec, location: [fixture, line])
       result = RSpecLean.verify(spec)
       [label, [result.status, result.reason&.to_s]]
     end
@@ -43,8 +44,10 @@ module IntegrationProcess
     [repo_lib, *$LOAD_PATH.reject { |path| path == repo_lib }].map { |path| "-I#{path}" }
   end
 
+  # Unsets every other variable, so the child sees only these.
   def environment(extra = {})
-    ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH").merge(extra)
+    ENV.keys.to_h { |name| [name, nil] }
+       .merge(ENV.slice("PATH", "HOME", "TMPDIR", "GEM_HOME", "GEM_PATH"), extra)
   end
 
   # A stand-in Lean executable that runs a shell script.
@@ -54,10 +57,11 @@ module IntegrationProcess
     path
   end
 
-  # Runs args with the clean load path from an empty directory, so no .rspec applies.
+  # Runs args with the clean load path from an empty directory, so no .rspec
+  # applies. LeanToolchain.run kills the process tree after its timeout.
   def run(*args, env: {})
     Dir.mktmpdir do |dir|
-      Open3.capture3(environment(env), RbConfig.ruby, *load_path_flags, *args, chdir: dir, unsetenv_others: true)
+      LeanToolchain.run(environment(env), RbConfig.ruby, *load_path_flags, *args, chdir: dir)
     end
   end
 
@@ -83,8 +87,10 @@ module IntegrationProcess
     [results, stdout + stderr]
   end
 
-  # rspec_lean only: verifies the Minitest fixture's declarations without loading
-  # either framework. Returns each status and the loaded frameworks.
+  # rspec_lean only: verifies the RSpec fixture's declarations, read as source,
+  # without loading either framework. The Minitest fixture cannot serve here:
+  # its test class is a Minitest::Test, which resolves only once Minitest is
+  # loaded. Returns each status and the loaded frameworks.
   def shared(env: {})
     stdout, stderr, status = run("-e", SHARED, FIXTURES, env:)
     raise "rspec_lean process failed: #{stderr}" unless status.success?

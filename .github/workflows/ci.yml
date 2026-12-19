@@ -29,16 +29,17 @@ jobs:
       - run: gem build rspec-lean.gemspec
       - run: gem build minitest-lean.gemspec
 
-  # Builds the Lean proofs and runs both full suites with Lean, so every spec
-  # and test that proves with real Lean runs here (the test job has no Lean
-  # and skips them). RSPEC_LEAN_REQUIRE_LEAN makes them fail instead of
-  # skipping when Lean is missing.
+  # Builds the Lean proofs and runs the full RSpec and Minitest suites with
+  # Lean, so every spec and test that proves with real Lean runs here, tagged
+  # or not (the test job has no Lean and skips them). RSPEC_LEAN_REQUIRE_LEAN
+  # makes them fail instead of skipping when Lean is missing.
   lean:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     env:
+      RSPEC_LEAN_TIMEOUT: "180"
       RSPEC_LEAN_REQUIRE_LEAN: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,6 +68,26 @@ jobs:
           dirname "$lean_bin" >> "$GITHUB_PATH"
       - run: lean --version
       - run: lake --version
-      - run: lake build
+      - run: lake build --wfail
+        timeout-minutes: 10
       - run: bundle exec rspec
       - run: bundle exec rake test
+      - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
+
+  # Runs the ordinary RSpec and Minitest examples in examples/. The proof
+  # examples there need Lean and run in the lean job.
+  examples:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          ruby-version: "4.0"
+      - run: bundle exec rspec examples/spec/calculator_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_test.rb

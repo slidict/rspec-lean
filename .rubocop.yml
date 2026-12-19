@@ -1,3 +1,8 @@
+# Add the per-cop Exclude lists below to RuboCop's defaults instead of replacing them.
+inherit_mode:
+  merge:
+    - Exclude
+
 AllCops:
   TargetRubyVersion: 3.2
   NewCops: enable
@@ -7,3 +12,34 @@ AllCops:
 
 Style/StringLiterals:
   EnforcedStyle: double_quotes
+
+# The examples keep the agreed acceptance code as written: short parameter
+# names, explicit comparisons and one assertion per input, so that the example
+# tests and the proofs read side by side.
+Naming/MethodParameterName:
+  Exclude:
+    - "examples/**/*"
+
+Style/MinMaxComparison:
+  Exclude:
+    - "examples/**/*"
+
+Style/NumericPredicate:
+  Exclude:
+    - "examples/**/*"
+
+Style/Documentation:
+  Exclude:
+    - "examples/**/*"
+
+Metrics/BlockLength:
+  Exclude:
+    - "examples/**/*"
+
+Metrics/AbcSize:
+  Exclude:
+    - "examples/**/*"
+
+Metrics/MethodLength:
+  Exclude:
+    - "examples/**/*"

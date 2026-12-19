@@ -19,3 +19,7 @@ example : reachable (fun x => ge x 0) := ⟨0, rfl⟩
 example : ¬ reachable (fun x => lt x x) := by simp [reachable, lt]
 example (a b : Int) : equal (abs (sub a b)) (abs (sub b a)) = true :=
   decide_eq_true (distance_comm a b)
+
+theorem RubyTests.calculator_distance (a b : Int) :
+    choose (ge a b) (fun _ => sub a b) (fun _ => sub b a) = abs (sub a b) :=
+  distance_eq_abs a b

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "environment"
+require_relative "core_methods"
 
 module RSpecLean
   module Analyzer
@@ -10,71 +11,97 @@ module RSpecLean
 
       SYNTAX = { rspec: :prove, minitest: :assert_proof }.freeze
 
-      HELPERS = %i[subject described_class].freeze
-      HOOKS = %i[setup teardown before after around prepend_before append_before prepend_after append_after
-                 allow allow_any_instance_of receive receive_messages stub stub_chain subject!].freeze
-      DEFINERS = %i[let let! define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
+      HOOKS = %i[setup teardown before_setup after_setup before_teardown after_teardown
+                 before after around prepend_before append_before prepend_after append_after
+                 allow allow_any_instance_of receive receive_messages stub stub_chain].freeze
+      DEFINERS = %i[define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
 
-      def proof(spec, names)
-        index_constants(names)
-        nodes(nil).each { |node| reject_setup(node) }
+      def proof(spec)
+        check_environment
         @spec = spec
         parse(spec.location.last, method_parameters: spec.parameters.keys, target_name: spec.target.name)
       end
 
       private
 
+      def validate_body(block, name, target, parameters)
+        check_setup(@root)
+        super
+      end
+
       def reject_custom_subject(call)
         super
-        groups = nodes(nil).select { |node| enclosing_group?(node, call) }
+        groups = nodes(nil).grep(Prism::CallNode).select do |node|
+          GROUPS.include?(node.name) && wraps_proof?(node, call)
+        end
         groups.reverse_each do |group|
           name = arguments(group).first
           next unless name.is_a?(Prism::ConstantReadNode) || name.is_a?(Prism::ConstantPathNode)
 
-          unsupported(name) unless constant(name).delete_prefix("::") == @spec.target.name
+          unsupported(name) unless matches_target?(name)
           break
         end
       end
 
-      def custom_subject(body)
-        helpers = %i[let let! subject!]
-        body.child_nodes.compact.each do |node|
-          unsupported(node) if node.is_a?(Prism::CallNode) && helpers.include?(node.name)
-        end
-        super
+      def matches_target?(node)
+        constant(node)
+        BasicObject.instance_method(:equal?).bind_call(resolve_path(node.full_name), @spec.target)
       end
 
-      def constant(node)
-        resolve(super, node)
+      def check_setup(node)
+        return if node.equal?(@proof_call) || unrelated?(node)
+
+        check_definition(node)
+        node.compact_child_nodes.each { |child| check_setup(child) }
       end
 
-      def reject_setup(node)
+      def check_definition(node)
         case node
-        when Prism::DefNode
-          unsupported(node) if (HELPERS + HOOKS).include?(node.name)
-        when Prism::AliasMethodNode
-          unsupported(node) if helper?(node.new_name)
-        when Prism::CallNode
-          unsupported(node) if override?(node)
+        when Prism::DefNode then unsupported(node) if HOOKS.include?(node.name)
+        when Prism::AliasMethodNode then reject_hook(node.new_name)
+        when Prism::CallNode then check_setup_call(node)
+        when Prism::ClassNode then check_parent(node.superclass) unless rspec?
         end
       end
 
-      def helper?(arg)
-        arg.respond_to?(:unescaped) && HELPERS.include?(arg.unescaped.to_sym)
+      def unrelated?(node)
+        return false if enclosing?(node, @proof_call)
+        return true if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+        return false unless node.is_a?(Prism::CallNode) && node.block
+
+        (GROUPS + %i[it specify example shared_context shared_examples let let!]).include?(node.name)
       end
 
-      def override?(node)
-        return true if HOOKS.include?(node.name)
-        return node.block || node.arguments if HELPERS.include?(node.name)
+      def check_parent(parent)
+        return unless parent
 
-        DEFINERS.include?(node.name) && arguments(node).any? { |arg| helper?(arg) }
+        constant(parent)
+        base = resolve_path(parent.full_name)
+        return if BasicObject.instance_method(:equal?).bind_call(base, resolve_path("::Minitest::Test"))
+
+        unsupported(parent)
+      end
+
+      def check_setup_call(node)
+        unsupported(node) if HOOKS.include?(node.name)
+        unsupported(node) if %i[include include_context include_examples it_behaves_like prepend].include?(node.name)
+        return unless DEFINERS.include?(node.name)
+
+        args = arguments(node)
+        args = args.take(1) unless %i[attr_reader attr_accessor].include?(node.name)
+        args.each { |arg| reject_hook(arg) }
+      end
+
+      def reject_hook(arg)
+        unsupported(arg) unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+        unsupported(arg) if HOOKS.include?(arg.unescaped.to_sym)
       end
 
       def declaration(call)
         name, types, target = super
         unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
-        unsupported(call) if target && target != @spec.target.name
-        unsupported(call) unless types.values.all? { |type| type.delete_prefix("::") == "Integer" }
+        unsupported(call) if target && !matches_target?(target)
+        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
         [name, types, target]
       end
     end
@@ -129,6 +156,7 @@ module RSpecLean
         @target = target
         @path = spec.location.first
         @scope = target.parameters.to_h { |param| [param.name, param.type] }
+        @used = @scope.dup
         @bindings = []
         @obligations = []
       end
@@ -151,19 +179,23 @@ module RSpecLean
           located(node) do
             case node
             when Prism::IfNode then branch(node, guard)
-            when Prism::LocalVariableWriteNode then bind(node, guard)
+            when Prism::LocalVariableWriteNode then bind(node.name, expression(node.value), location(node))
             else @obligations << IR::Obligation.new(claim(node), guard, location(node))
             end
           end
         end
       end
 
-      def bind(node, guard)
-        value = expression(node.value)
-        return @scope[node.name] = value if guard || @scope.key?(node.name)
-
-        @bindings << IR::Binding.new(node.name, value, location(node))
-        @scope[node.name] = value.type
+      def bind(name, value, loc)
+        key = name
+        index = @bindings.size
+        while @used.key?(key)
+          key = :"binding_#{index}"
+          index += 1
+        end
+        @used[key] = true
+        @bindings << IR::Binding.new(key, value, loc)
+        @scope[name] = IR::Variable.new(key, value.type, loc)
       end
 
       def branch(node, guard)
@@ -186,7 +218,7 @@ module RSpecLean
 
           yes = reference(name, value, loc)
           no = reference(name, negative, loc)
-          @scope[name] = IR::Conditional.new(condition, yes, no, loc)
+          bind(name, IR::Conditional.new(condition, yes, no, loc), loc)
         end
       end
 
@@ -211,9 +243,9 @@ module RSpecLean
     class Validator
       def validate(spec)
         path, line = spec.location
-        check_class(spec.target)
-        target, names = function(spec)
-        proof = declaration(spec, path, names)
+        check_environment(spec.target)
+        target = function(spec)
+        proof = declaration(spec, path)
         theorem = ProofTransformer.new(spec, target).transform(proof.body)
         TypeChecker.new.check(theorem, spec)
       rescue SpecificationError => e
@@ -224,12 +256,14 @@ module RSpecLean
 
       private
 
-      def declaration(spec, path, names)
+      def declaration(spec, path)
         document = Source::SourceReader.read(path)
-        DeclarationParser.new(document.text, path).proof(spec, names)
+        DeclarationParser.new(document.text, path).proof(spec)
       end
 
-      def check_class(klass)
+      def check_environment(klass)
+        raise SpecificationError, "unsupported core method replacement" unless CoreMethods.intact?
+
         raise SpecificationError, "expected a named class" unless klass.is_a?(Class) && klass.name
         return if klass.instance_method(:initialize).owner == BasicObject && klass.method(:new).owner == Class
 
@@ -240,9 +274,9 @@ module RSpecLean
         path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name)
         document = Source::SourceReader.read(path)
         parser = ImplementationParser.new(document.text, path)
-        names = parser.index_constants([*Environment::CORE, spec.target.name])
+        parser.check_environment
         node = parser.parse(line, spec.method_name)
-        [Transformer::FunctionTransformer.new(path).transform(node, spec), names]
+        Transformer::FunctionTransformer.new(path).transform(node, spec)
       end
     end
   end
