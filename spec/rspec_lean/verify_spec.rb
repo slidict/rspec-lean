@@ -20,9 +20,9 @@ RSpec.describe RSpecLean, ".verify default verifier" do
 
     expect(result).to be_unsupported
     expect(result).not_to be_passed
-    # The analyzer rejects setup hooks such as `around` anywhere in the declaration's file.
-    expect(result.reason).to include("unsupported")
-    expect(result.location).to match([__FILE__, Integer, Integer])
+    # The location names no proof declaration, so the parser rejects it.
+    expect(result.reason).to include("Missing proof block")
+    expect(result.location).to match([__FILE__, Integer])
   end
 end
 

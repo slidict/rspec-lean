@@ -5,7 +5,7 @@
 require "rspec/lean"
 require_relative "calculators"
 
-RSpecLean.configure { |config| config.lean = ENV.fetch("INTEGRATION_LEAN") } if ENV.key?("INTEGRATION_LEAN")
+RSpecLean.configuration.lean = ENV.fetch("INTEGRATION_LEAN") if ENV.key?("INTEGRATION_LEAN")
 
 RSpec.describe IntegrationCalculator do
   prove :distance, a: Integer, b: Integer do |a, b|

@@ -6,7 +6,7 @@ require "minitest/autorun"
 require "minitest/lean"
 require_relative "calculators"
 
-RSpecLean.configure { |config| config.lean = ENV.fetch("INTEGRATION_LEAN") } if ENV.key?("INTEGRATION_LEAN")
+RSpecLean.configuration.lean = ENV.fetch("INTEGRATION_LEAN") if ENV.key?("INTEGRATION_LEAN")
 
 class IntegrationProofTest < Minitest::Test
   def test_distance

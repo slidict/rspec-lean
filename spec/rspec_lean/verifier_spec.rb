@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "minitest"
 require_relative "../support/calculator"
 
 # The pipeline with fake stages: no source files, no Lean.
@@ -123,6 +124,8 @@ RSpec.describe RSpecLean::Configuration do
   end
 
   it "builds the runner from the current settings for each verification" do
+    # The validator resolves the fixture's test class only once it is loaded.
+    stub_const("CalculatorProofTest", Class.new(Minitest::Test))
     config = described_class.new
     config.lean = "/nonexistent/lean"
     spec = RSpecLean::Dsl::Specification.build(
