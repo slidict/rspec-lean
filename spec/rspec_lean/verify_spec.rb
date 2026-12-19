@@ -49,6 +49,26 @@ RSpec.describe RSpecLean, ".verify custom verifier" do
   end
 end
 
+RSpec.describe RSpecLean, ".verify with modified core methods" do
+  around do |example|
+    previous = described_class.configuration.verifier
+    example.run
+  ensure
+    described_class.configuration.verifier = previous
+  end
+
+  it "applies the core method check only to the Lean verifier" do
+    spec = RSpecLean::Specification.new(Calculator, :increment, { a: Integer }, proc {}, :rspec, [__FILE__, __LINE__])
+    config = described_class.configuration
+    allow(RSpecLean::Analyzer::CoreMethods).to receive(:intact?).and_return(false)
+    config.verifier = config.method(:verify_with_lean)
+    expect(described_class.verify(spec)).to be_unsupported
+
+    config.verifier = ->(_received) { RSpecLean::Result.proved }
+    expect(described_class.verify(spec)).to be_proved
+  end
+end
+
 RSpec.describe RSpecLean, ".verify error handling" do
   around do |example|
     previous = described_class.configuration.verifier

@@ -24,6 +24,8 @@ module RSpecLean
 
     # The only place that starts processes: a Prover::Runner per verification.
     def verify_with_lean(spec)
+      return Result.unsupported("Modified core methods") unless Analyzer::CoreMethods.intact?
+
       Verifier.new(prover: Prover::Runner.new(timeout:, lean:)).call(spec)
     end
   end
