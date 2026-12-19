@@ -40,11 +40,11 @@ module ProofExamples
     validate(text, name, params, syntax)
   end
 
-  def validate(text, name, params, syntax)
+  def validate(text, name, params, syntax, klass = SampleCalculator)
     Tempfile.create do |file|
       file.write(text)
       file.flush
-      spec = RSpecLean::Specification.new(SampleCalculator, name, params, proc { raise }, syntax, [file.path, 1])
+      spec = RSpecLean::Specification.new(klass, name, params, proc { raise }, syntax, [file.path, 1])
       described_class.new.validate(spec)
     end
   end
@@ -210,5 +210,87 @@ RSpec.describe RSpecLean::Analyzer::TypeChecker do
     theorem = RSpecLean::IR::Theorem.new(function, [], [], [obligation], loc)
     spec = RSpecLean::Specification.new(SampleCalculator, :increment, {}, proc {}, :rspec, ["proof.rb", 1])
     expect { described_class.new.check(theorem, spec) }.to raise_error(RSpecLean::SpecificationError, /sample.rb:4:/)
+  end
+end
+
+module CalculatorExamples
+  class SampleCalculator
+    def increment(num) = num + 1
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  it "joins assignments made on both paths" do
+    body = "if num >= other; r = num; else; r = other; end; expect(r).to eq(subject.max(num, other))"
+    value = proof(:max, body).obligations.first.claim.left
+    expect([value.consequent.name, value.alternative.name]).to eq(%i[num other])
+  end
+
+  it "keeps the previous value on the skipped path" do
+    body = "r = num; r = other if num > other; expect(r).to eq(num)"
+    value = proof(:max, body).obligations.first.claim.left
+    expect([value.consequent.name, value.alternative.name]).to eq(%i[other r])
+  end
+
+  it "rejects a read with an unassigned path" do
+    expect { proof(:increment, "r = num if num > 0; expect(r).to eq(num)") }
+      .to raise_error(RSpecLean::SpecificationError)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  let(:declaration) { "prove(:increment, num: Integer) { |num| expect(subject.increment(num)).to eq(num) }" }
+
+  ["def subject; end", "define_method(:described_class) {}", "shared_context('x') { subject {} }",
+   "let(:subject) {} if flag", "before { allow(x).to receive(:increment) }", "around {}",
+   "Integer.define_method(:+) {}", "Numeric.alias_method(:abs, :-@)",
+   "using Changed", "class Integer; end", "module Comparable; end", "Numeric.class_eval {}"].each do |setup|
+    it "rejects #{setup}" do
+      expect { validate("#{setup}; #{declaration}", :increment, { num: Integer }, :rspec) }
+        .to raise_error(RSpecLean::SpecificationError, /unsupported/)
+    end
+  end
+
+  it "rejects a stub around a Minitest declaration" do
+    text = "x.stub(:add, 1) { assert_proof(SampleCalculator, :increment, num: Integer) { |num| assert(num > 0) } }"
+    expect { validate(text, :increment, { num: Integer }, :minitest) }.to raise_error(RSpecLean::SpecificationError)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  let(:nested) do
+    "module CalculatorExamples; RSpec.describe SampleCalculator do; " \
+      "prove(:increment, num: Integer) { |num| expect(SampleCalculator.new.increment(num)).to eq(num) }; end; end"
+  end
+
+  it "resolves the group and constructor in their lexical namespace" do
+    validate(nested, :increment, { num: Integer }, :rspec, CalculatorExamples::SampleCalculator)
+  end
+
+  it "rejects a shadowed constructor" do
+    text = nested.sub("describe SampleCalculator", "describe ::SampleCalculator")
+    expect { validate(text, :increment, { num: Integer }, :rspec) }.to raise_error(RSpecLean::SpecificationError)
+  end
+
+  it "allows explicitly rooted references under shadowing" do
+    validate(nested.gsub("SampleCalculator", "::SampleCalculator"), :increment, { num: Integer }, :rspec)
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator do
+  include ProofExamples
+
+  it "checks the entire implementation file for refinements" do
+    reader = RSpecLean::Source::SourceReader
+    document = Struct.new(:text, :path).new("#{File.read(__FILE__)}\nusing Changed", __FILE__)
+    allow(reader).to receive(:read).and_call_original
+    allow(reader).to receive(:read).with(__FILE__).and_return(document)
+    expect { proof(:increment, "expect(num).to eq(num)") }.to raise_error(RSpecLean::SpecificationError, /unsupported/)
   end
 end
