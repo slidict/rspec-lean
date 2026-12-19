@@ -70,7 +70,7 @@ jobs:
           published=$(VERSION="$version" bash scripts/rubygems-version-published.sh)
           if [ "$published" = true ]; then
             needed=false
-            summary="$tag is already published; nothing to release."
+            summary="$tag is already published on RubyGems.org; skipping gem publication."
           else
             needed=true
             summary="$tag is unpublished; releasing it after the \`release\` environment approval."
@@ -89,6 +89,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      pushed: ${{ steps.tag.outputs.pushed }}
     permissions:
       contents: write # push the release tag before publishing the gem
       id-token: write # OIDC token for RubyGems.org trusted publishing
@@ -124,6 +126,7 @@ jobs:
         if: steps.publication.outputs.published == 'false' && needs.check.outputs.gem == 'minitest-lean'
         run: gem build minitest-lean.gemspec
       - name: Push release tag
+        id: tag
         if: steps.publication.outputs.published == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -150,6 +153,7 @@ jobs:
               header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
               git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${header}" \
                 push --no-follow-tags origin "$ref:$ref"
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "::error::Could not list tags on origin"
@@ -173,3 +177,150 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: gem push "minitest-lean-$VERSION.gem"
+
+  draft:
+    if: github.event_name == 'push'
+    concurrency:
+      group: rspec-lean-release-notes
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # publish-notes waits for running draft jobs; keep them short.
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the first release comparison baseline
+        id: baseline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git ls-remote --tags origin 'v*' > "$RUNNER_TEMP/tags"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            ruby scripts/release_published.rb --baseline "$RUNNER_TEMP/tags" > "$RUNNER_TEMP/baseline"
+          cat "$RUNNER_TEMP/baseline" >> "$GITHUB_OUTPUT"
+          if grep -qx 'in_progress=true' "$RUNNER_TEMP/baseline"; then
+            echo "A release tag has no published notes yet. Leaving the draft to publish-notes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # While a release is in progress, publish-notes owns the shared draft.
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
+        if: steps.baseline.outputs.in_progress == 'false'
+        with:
+          config-name: release-drafter.yml
+          from: ${{ steps.baseline.outputs.from }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  check-notes:
+    needs: [check, release, draft]
+    # A rerun can skip the gem job after RubyGems accepted the version.
+    if: |
+      !cancelled() &&
+      needs.check.result == 'success' &&
+      needs.check.outputs.gem == 'rspec-lean' &&
+      (needs.release.result == 'success' ||
+       (needs.release.result == 'skipped' && needs.check.outputs.needed == 'false'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.notes.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the existing tag
+        id: notes
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          refs=$(git ls-remote --sort=refname origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          # Prefer the peeled commit for annotated tags.
+          target=$(awk 'END {print $1}' <<< "$refs")
+          if [ "$target" != "$GITHUB_SHA" ]; then
+            if [ "${{ needs.release.outputs.pushed }}" = true ]; then
+              echo "::error::Expected $TAG at $GITHUB_SHA"
+              exit 1
+            fi
+            echo "No release tag at this commit. Keeping the draft."
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  publish-notes:
+    needs: [check, check-notes]
+    if: ${{ !cancelled() && needs.check-notes.result == 'success' && needs.check-notes.outputs.publish == 'true' }}
+    concurrency:
+      group: rspec-lean-publish-notes
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # find draft jobs that are still running
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Compare with the previous tag, and mark the release Latest only for the
+      # newest tag, so a rerun for an older version stays correct.
+      - name: Find the comparison baseline
+        id: baseline
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git ls-remote --tags origin 'v*' > "$RUNNER_TEMP/tags"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            ruby scripts/release_published.rb --baseline "$RUNNER_TEMP/tags" >> "$GITHUB_OUTPUT"
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: steps.baseline.outputs.published == 'false'
+        with:
+          config-name: release-drafter.yml
+          from: ${{ steps.baseline.outputs.from }}
+          commitish: ${{ github.sha }}
+          publish: true
+          latest: ${{ steps.baseline.outputs.latest }}
+          tag: ${{ needs.check.outputs.tag }}
+          name: ${{ needs.check.outputs.tag }}
+      # A draft job of another push runs in its own concurrency group. If it read
+      # the release list before the release above was published, it can still
+      # turn it back into a draft. Wait for every draft job that is running now,
+      # then check the release again, so such a revert fails this job.
+      - name: Verify that the release stays published
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs"
+          jobs=$(for status in requested queued pending waiting in_progress; do
+              gh api --paginate "$runs?status=$status&per_page=100" --jq '.workflow_runs[].id'
+            done | sort -u | while read -r run; do
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "draft" and .status == "in_progress") | .id'
+            done)
+          deadline=$((SECONDS + 1200))
+          for job in $jobs; do
+            until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq .status)" = completed ]; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::Draft job $job is still running. Rerun the failed jobs after it finishes."
+                exit 1
+              fi
+              sleep 10
+            done
+          done
+          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            ruby scripts/release_published.rb "$TAG")
+          if [ "$published" != true ]; then
+            echo "::error::$TAG is not a published release. A concurrent draft job may have reverted it. Rerun the failed jobs."
+            exit 1
+          fi

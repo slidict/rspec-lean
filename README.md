@@ -4,6 +4,8 @@ rspec-lean aims to let you formally verify Ruby methods with [Lean 4](https://le
 
 **Status: early development; no features are usable yet.**
 
+See [Calculator examples](examples/README.md) for example tests and proofs of the same Ruby class side by side.
+
 ## minitest-lean
 
 minitest-lean aims to let you formally verify Ruby methods with Lean 4 from [Minitest](https://github.com/minitest/minitest).
