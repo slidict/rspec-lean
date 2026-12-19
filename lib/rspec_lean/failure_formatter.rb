@@ -19,7 +19,7 @@ module RSpecLean
       when :counterexample
         ["Verification failed with counterexample for #{label}", counterexample_detail(result)]
       when :unsupported
-        ["Verification unsupported for #{label}", join_details(result.reason, result.message)]
+        ["Verification unsupported for #{label}", join_details(result.reason, result.message, at(result.location))]
       else
         raise ArgumentError, "cannot format status: #{result.status.inspect}"
       end
@@ -27,6 +27,10 @@ module RSpecLean
 
     def counterexample_detail(result)
       join_details(format_counterexample(result.counterexample), result.message)
+    end
+
+    def at(location)
+      "at #{location.join(':')}" if location
     end
 
     def join_details(*parts)
