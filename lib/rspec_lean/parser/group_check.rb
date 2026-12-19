@@ -16,8 +16,8 @@ module RSpecLean
       end
 
       def reject_custom_subject(call)
-        group_calls(call).each do |node|
-          reject_group(node) if %i[alias_example_group_to configure].include?(node.name)
+        nodes(nil).grep(Prism::CallNode).each do |node|
+          reject_group(node) if configuration_call?(node)
           next unless wraps_proof?(node, call)
           next if DEFERRED.include?(node.name)
 
@@ -26,9 +26,21 @@ module RSpecLean
         end
       end
 
-      def group_calls(call)
-        skip_block = ->(node) { example_block?(node) && !wraps_proof?(node, call) }
-        nodes(nil, skip_block:).grep(Prism::CallNode)
+      def configuration_call?(node)
+        case node
+        in { name: :alias_example_group_to, receiver: Prism::CallNode[name: :configuration, receiver:] }
+          rspec_constant?(receiver)
+        in { name: :configure | :alias_example_group_to, receiver: }
+          receiver.nil? || rspec_constant?(receiver)
+        else false
+        end
+      end
+
+      def rspec_constant?(node)
+        case node
+        in Prism::ConstantReadNode[name: :RSpec] | Prism::ConstantPathNode[name: :RSpec, parent: nil] then true
+        else false
+        end
       end
 
       def example_block?(node)
@@ -78,7 +90,10 @@ module RSpecLean
       end
 
       def scoped?(node)
-        SCOPED.include?(node.name) && !node.receiver && node.block.is_a?(Prism::BlockNode)
+        return false if node.receiver
+        return true if EXAMPLES.include?(node.name) && !node.block
+
+        SCOPED.include?(node.name) && node.block.is_a?(Prism::BlockNode)
       end
 
       def check_let(node)

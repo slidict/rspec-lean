@@ -128,6 +128,11 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "custom subjects" do
 
   let(:proof) { "prove(:m, a: Integer) { |a| assert(subject.m(a)) }" }
 
+  it "accepts examples declared without blocks" do
+    pending_examples = 'it "todo"; xit; pending "later"; skip'
+    expect { parse("describe(Calc) { #{pending_examples}; #{proof} }") }.not_to raise_error
+  end
+
   it "rejects a custom subject declared after the proof" do
     code = "RSpec.describe(Calc) { #{proof}; subject { OtherCalc.new } }"
     expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /custom subject/)
@@ -225,5 +230,18 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "group configuration" do
 
   it "ignores deferred example and hook bodies" do
     expect { parse("describe(Calc) { it { subject }; before { subject }; #{proof} }") }.not_to raise_error
+  end
+
+  it "ignores similarly named calls on other receivers" do
+    code = "helper.configure; helper.alias_example_group_to(:scenario); describe(Calc) { #{proof} }"
+    expect { parse(code) }.not_to raise_error
+  end
+
+  ["configure {}", "alias_example_group_to(:scenario)", "::RSpec.configure {}",
+   "RSpec.configuration.alias_example_group_to(:scenario)"].each do |configuration|
+    it "rejects #{configuration} inside an example" do
+      code = "describe(Calc) { it { #{configuration} }; #{proof} }"
+      expect { parse(code) }.to raise_error(RSpecLean::SpecificationError, /custom subjects/)
+    end
   end
 end

@@ -41,7 +41,7 @@ module RSpecLean
         raise SpecificationError, "#{@path}:#{line}: #{reason} #{label}"
       end
 
-      def nodes(skip, skip_block: nil)
+      def nodes(skip)
         Enumerator.new do |output|
           stack = [@root]
           until stack.empty?
@@ -49,8 +49,7 @@ module RSpecLean
             next if skip && node.is_a?(skip)
 
             output << node
-            block = skip_block&.call(node) ? node.block : nil
-            stack.concat(node.compact_child_nodes.reject { |child| child.equal?(block) })
+            stack.concat(node.compact_child_nodes)
           end
         end
       end
