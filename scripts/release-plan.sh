@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Decides what one release run does for the version in lib/rspec_lean/version.rb.
+# Pure: the caller looks up the facts and passes them in the environment.
+#
+#   RELEASE_SHA                commit this run releases
+#   TAG_COMMIT                 commit the tag v<VERSION> points to on origin, empty if absent
+#   VERSION                    version of both gems
+#   RSPEC_LEAN_PUBLISHED       true or false, from rubygems-version-published.sh
+#   MINITEST_LEAN_PUBLISHED    true or false
+#
+# Prints key=value lines for $GITHUB_OUTPUT: needed, tag, tag_action (create,
+# keep or none), publish_rspec_lean and publish_minitest_lean. Exits 1 when the
+# tag points at another commit: a tag is never moved, so the original release
+# run must be re-run instead.
+set -euo pipefail
+
+: "${RELEASE_SHA:?}" "${VERSION:?}"
+TAG_COMMIT=${TAG_COMMIT-}
+for flag in RSPEC_LEAN_PUBLISHED MINITEST_LEAN_PUBLISHED; do
+  case "${!flag-}" in
+    true | false) ;;
+    *)
+      echo "::error::$flag must be true or false" >&2
+      exit 1
+      ;;
+  esac
+done
+
+tag="v$VERSION"
+publish() { [ "$1" = true ] && echo false || echo true; }
+publish_rspec_lean=$(publish "$RSPEC_LEAN_PUBLISHED")
+publish_minitest_lean=$(publish "$MINITEST_LEAN_PUBLISHED")
+
+if [ "$publish_rspec_lean" = false ] && [ "$publish_minitest_lean" = false ]; then
+  needed=false
+  tag_action=none
+elif [ -z "$TAG_COMMIT" ]; then
+  needed=true
+  tag_action=create
+elif [ "$TAG_COMMIT" = "$RELEASE_SHA" ]; then
+  # A re-run after a partial success: the tag is already in place.
+  needed=true
+  tag_action=keep
+else
+  echo "::error::$tag points to $TAG_COMMIT, not $RELEASE_SHA. Re-run the release run of $TAG_COMMIT instead." >&2
+  exit 1
+fi
+
+printf '%s\n' "needed=$needed" "tag=$tag" "tag_action=$tag_action" \
+  "publish_rspec_lean=$publish_rspec_lean" "publish_minitest_lean=$publish_minitest_lean"
