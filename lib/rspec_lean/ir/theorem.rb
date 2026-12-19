@@ -46,6 +46,7 @@ module RSpecLean
       def binding_scope
         scope = parameter_scope
         bindings.each do |binding|
+          check(!scope.key?(binding.name), "duplicate binding #{binding.name}")
           binding.value.check_scope(scope, target)
           scope[binding.name] = binding.value.type
         end

@@ -5,7 +5,16 @@ require_relative "../errors"
 module RSpecLean
   # Immutable, typed representation shared by the front ends.
   module IR
+    # Some Ruby 3.2 versions skip initialization in Data#with.
+    module ValidatedCopy
+      def with(**changes)
+        self.class.new(**to_h, **changes)
+      end
+    end
+
     Location = Data.define(:file, :line, :column) do
+      include ValidatedCopy
+
       def initialize(file:, line:, column:)
         raise SpecificationError, "invalid file" unless file.is_a?(String) && !file.empty?
         raise SpecificationError, "invalid line" unless line.is_a?(Integer) && line.positive?
@@ -19,6 +28,8 @@ module RSpecLean
     BOOLEAN = :boolean
 
     Unsupported = Data.define(:ruby_class) do
+      include ValidatedCopy
+
       def initialize(ruby_class:)
         unless ruby_class.is_a?(Class) && !ruby_class.equal?(Integer)
           raise SpecificationError, "expected an unsupported Ruby class"
@@ -34,6 +45,23 @@ module RSpecLean
 
     # Copy collections before validation so callers retain ownership of their arrays.
     module Node
+      include ValidatedCopy
+
+      def ==(other)
+        other.instance_of?(self.class) && structure == other.structure
+      end
+      alias eql? ==
+
+      def hash
+        [self.class, structure].hash
+      end
+
+      protected
+
+      def structure
+        to_h.except(:location)
+      end
+
       private
 
       def initialize(location: nil, **fields)

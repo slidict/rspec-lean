@@ -31,21 +31,6 @@ module RSpecLean
     end
   end
 
-  RSpec.describe IR, "distance" do
-    include_context "calculator IR"
-
-    it "normalizes distance equality with reversed assertion arguments" do
-      # expect(subject.distance(a, b)).to eq((a - b).abs)
-      rspec = theorem(distance, claim(binary(:==, call(:distance, a, b), IR::Unary.new(:abs, binary(:-, a, b)))))
-      # assert_equal((a - b).abs, Calculator.new.distance(a, b))
-      expected = IR::Unary.new(:abs, binary(:-, a, b))
-      minitest = theorem(distance, claim(assert_equal_ir(expected, call(:distance, a, b))))
-      expect(rspec).to eq(minitest)
-      expect(rspec).to eql(minitest)
-      expect({ rspec => true }.fetch(minitest)).to be(true)
-    end
-  end
-
   RSpec.describe IR, "max" do
     include_context "calculator IR"
 
@@ -120,6 +105,56 @@ module RSpecLean
       expect { claim(nonnegative, a) }.to raise_error(SpecificationError)
       expect { theorem(max) }.to raise_error(SpecificationError)
       expect { theorem(max, claim(binary(:==, call(:distance, a, b), a))) }.to raise_error(SpecificationError)
+    end
+  end
+end
+
+module RSpecLean
+  RSpec.describe IR, "source locations" do
+    include_context "calculator IR"
+
+    def located_distance(expr, location)
+      obligation = claim(expr.with(location:)).with(location:)
+      theorem(distance, obligation).with(location:)
+    end
+
+    it "normalizes distance equality across different source files" do
+      expected = IR::Unary.new(:abs, binary(:-, a, b))
+      rspec = located_distance(binary(:==, call(:distance, a, b), expected), IR::Location.new("spec.rb", 2, 1))
+      minitest = located_distance(assert_equal_ir(expected, call(:distance, a, b)), IR::Location.new("test.rb", 7, 3))
+      expect(rspec.location).not_to eq(minitest.location)
+      expect(rspec).to eq(minitest)
+      expect(rspec).to eql(minitest)
+      expect(rspec.hash).to eq(minitest.hash)
+      different = rspec.obligations.first.claim.with(operator: :!=)
+      expect(rspec).not_to eq(located_distance(different, rspec.location))
+    end
+  end
+
+  RSpec.describe IR::Theorem do
+    include_context "calculator IR"
+
+    it "rejects bindings that shadow a parameter" do
+      binding = IR::Binding.new(:a, binary(:+, a, IR::Literal.new(1)))
+      expect { theorem(max, claim(nonnegative), bindings: [binding]) }.to raise_error(SpecificationError)
+    end
+
+    it "rejects bindings that shadow another binding" do
+      bindings = [IR::Binding.new(:result, a), IR::Binding.new(:result, b)]
+      expect { theorem(max, claim(nonnegative), bindings:) }.to raise_error(SpecificationError)
+    end
+
+    it "validates changes and owns replacement collections" do
+      proof = theorem(max, claim(nonnegative)).with(location: IR::Location.new("proof.rb", 1, 0))
+      expect { proof.with(obligations: []) }.to raise_error(SpecificationError)
+      args = [a, b]
+      obligations = [claim(binary(:>=, call(:max).with(arguments: args), a))]
+      copy = proof.with(obligations:)
+      obligations.clear
+      args.clear
+      expect(copy.location).to eq(proof.location)
+      expect(copy.obligations).to be_frozen
+      expect(copy.obligations.first.claim.left.arguments).to eq([a, b]).and be_frozen
     end
   end
 end
