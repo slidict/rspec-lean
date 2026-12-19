@@ -1,0 +1,11 @@
+name = "rspec-lean"
+defaultTargets = ["RSpecLean", "RubyTests"]
+
+[[lean_lib]]
+name = "RSpecLean"
+srcDir = "lean"
+roots = ["RSpecLean.Ruby.Semantics"]
+
+[[lean_lib]]
+name = "RubyTests"
+srcDir = "lean"

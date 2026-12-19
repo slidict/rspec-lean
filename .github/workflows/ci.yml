@@ -29,6 +29,47 @@ jobs:
       - run: gem build rspec-lean.gemspec
       - run: gem build minitest-lean.gemspec
 
+  # Builds the Lean proofs and runs the Lean specs. RSPEC_LEAN_REQUIRE_LEAN
+  # makes those specs fail instead of skipping when Lean is missing.
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      RSPEC_LEAN_TIMEOUT: "180"
+      RSPEC_LEAN_REQUIRE_LEAN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          ruby-version: "4.0"
+      # Same steps as Dockerfile.dev: elan v4.5.0 checked against its SHA-256,
+      # no default toolchain, then the toolchain pinned in lean-toolchain.
+      - name: Install Lean
+        env:
+          ELAN_HOME: ${{ runner.temp }}/elan
+        run: |
+          set -eu
+          curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          toolchain="$(tr -d '[:space:]' < lean-toolchain)"
+          "$ELAN_HOME/bin/elan" toolchain install "$toolchain"
+          "$ELAN_HOME/bin/elan" default "$toolchain"
+          lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
+          dirname "$lean_bin" >> "$GITHUB_PATH"
+      - run: lean --version
+      - run: lake --version
+      - run: lake build --wfail
+        timeout-minutes: 10
+      - run: bundle exec rspec --tag lean
+
   # Runs the ordinary RSpec and Minitest examples in examples/. The proof
   # examples there wait for the adapters to be integrated and are not run.
   examples:
