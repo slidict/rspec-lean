@@ -57,7 +57,7 @@ module RSpecLean
 
       def check_call(node)
         check_group(node.receiver)
-        return declaration(node) if node.name == :prove
+        return parse_declaration(node) if node.name == :prove
         return check_let(node) if %i[let let!].include?(node.name)
 
         arguments(node).each { |arg| check_group(arg) }
