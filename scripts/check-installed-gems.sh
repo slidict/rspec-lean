@@ -55,7 +55,7 @@ isolated() {
     ${http_proxy+"http_proxy=$http_proxy"} ${https_proxy+"https_proxy=$https_proxy"} ${no_proxy+"no_proxy=$no_proxy"} \
     ${HTTP_PROXY+"HTTP_PROXY=$HTTP_PROXY"} ${HTTPS_PROXY+"HTTPS_PROXY=$HTTPS_PROXY"} ${NO_PROXY+"NO_PROXY=$NO_PROXY"} \
     ${SSL_CERT_FILE+"SSL_CERT_FILE=$SSL_CERT_FILE"} ${SSL_CERT_DIR+"SSL_CERT_DIR=$SSL_CERT_DIR"} \
-    ${TMPDIR+"TMPDIR=$TMPDIR"} ${RSPEC_LEAN_TIMEOUT+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
+    ${TMPDIR+"TMPDIR=$TMPDIR"} ${RSPEC_LEAN_TIMEOUT:+"RSPEC_LEAN_TIMEOUT=$RSPEC_LEAN_TIMEOUT"} "$@"
 }
 
 version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
