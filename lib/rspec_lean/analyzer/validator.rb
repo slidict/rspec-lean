@@ -1,12 +1,23 @@
 # frozen_string_literal: true
 
+require_relative "environment"
+
 module RSpecLean
   module Analyzer
     # Keep the declaration receiver and framework available during parsing.
     class DeclarationParser < Parser::SpecificationParser
+      include Environment
+
       SYNTAX = { rspec: :prove, minitest: :assert_proof }.freeze
 
-      def proof(spec)
+      HELPERS = %i[subject described_class].freeze
+      HOOKS = %i[setup teardown before after around prepend_before append_before prepend_after append_after
+                 allow allow_any_instance_of receive receive_messages stub stub_chain subject!].freeze
+      DEFINERS = %i[let let! define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
+
+      def proof(spec, names)
+        index_constants(names)
+        nodes(nil).each { |node| reject_setup(node) }
         @spec = spec
         parse(spec.location.last, method_parameters: spec.parameters.keys, target_name: spec.target.name)
       end
@@ -33,30 +44,36 @@ module RSpecLean
         super
       end
 
-      def check_setup(node)
-        node.body.child_nodes.compact.each do |child|
-          unsupported(child) if child.respond_to?(:name) && child.name == :setup
+      def constant(node)
+        resolve(super, node)
+      end
+
+      def reject_setup(node)
+        case node
+        when Prism::DefNode
+          unsupported(node) if (HELPERS + HOOKS).include?(node.name)
+        when Prism::AliasMethodNode
+          unsupported(node) if helper?(node.new_name)
+        when Prism::CallNode
+          unsupported(node) if override?(node)
         end
       end
 
-      def reject_setup(call)
-        nodes(nil).each do |node|
-          next unless node.is_a?(Prism::ClassNode) && node.location.start_offset < call.location.start_offset
-          next unless node.location.end_offset > call.location.end_offset
-
-          check_setup(node)
-        end
+      def helper?(arg)
+        arg.respond_to?(:unescaped) && HELPERS.include?(arg.unescaped.to_sym)
       end
 
-      def check_target(call, target)
-        reject_setup(call)
-        unsupported(call) unless target.delete_prefix("::") == @spec.target.name
+      def override?(node)
+        return true if HOOKS.include?(node.name)
+        return node.block || node.arguments if HELPERS.include?(node.name)
+
+        DEFINERS.include?(node.name) && arguments(node).any? { |arg| helper?(arg) }
       end
 
       def declaration(call)
         name, types, target = super
         unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
-        check_target(call, target) if target
+        unsupported(call) if target && target != @spec.target.name
         unsupported(call) unless types.values.all? { |type| type.delete_prefix("::") == "Integer" }
         [name, types, target]
       end
@@ -102,7 +119,7 @@ module RSpecLean
       end
     end
 
-    # Branch-local values are substituted only within that branch.
+    # Keep existing bindings immutable so later assignments cannot change earlier claims.
     class ProofTransformer
       include Transformer::Located
       include Claims
@@ -142,10 +159,11 @@ module RSpecLean
       end
 
       def bind(node, guard)
-        reject_node(node) if @scope.key?(node.name)
         value = expression(node.value)
-        @bindings << IR::Binding.new(node.name, value, location(node)) unless guard
-        @scope[node.name] = guard ? value : value.type
+        return @scope[node.name] = value if guard || @scope.key?(node.name)
+
+        @bindings << IR::Binding.new(node.name, value, location(node))
+        @scope[node.name] = value.type
       end
 
       def branch(node, guard)
@@ -154,9 +172,26 @@ module RSpecLean
         outer = @scope
         @scope = outer.dup
         statements(node.statements, combine(guard, condition))
+        positive = @scope
         @scope = outer.dup
         alternative(node, combine(guard, negative))
-        @scope = outer
+        merge_paths(positive, condition, location(node))
+      end
+
+      def merge_paths(positive, condition, loc)
+        @scope.select! { |name, _| positive.key?(name) }
+        @scope.each do |name, negative|
+          value = positive.fetch(name)
+          next if value.equal?(negative)
+
+          yes = reference(name, value, loc)
+          no = reference(name, negative, loc)
+          @scope[name] = IR::Conditional.new(condition, yes, no, loc)
+        end
+      end
+
+      def reference(name, value, loc)
+        value.is_a?(IR::Expression) ? value : IR::Variable.new(name, value, loc)
       end
 
       def alternative(node, guard)
@@ -176,8 +211,9 @@ module RSpecLean
     class Validator
       def validate(spec)
         path, line = spec.location
-        target = function(spec)
-        proof = declaration(spec, path)
+        check_class(spec.target)
+        target, names = function(spec)
+        proof = declaration(spec, path, names)
         theorem = ProofTransformer.new(spec, target).transform(proof.body)
         TypeChecker.new.check(theorem, spec)
       rescue SpecificationError => e
@@ -188,9 +224,9 @@ module RSpecLean
 
       private
 
-      def declaration(spec, path)
+      def declaration(spec, path, names)
         document = Source::SourceReader.read(path)
-        DeclarationParser.new(document.text, path).proof(spec)
+        DeclarationParser.new(document.text, path).proof(spec, names)
       end
 
       def check_class(klass)
@@ -201,11 +237,12 @@ module RSpecLean
       end
 
       def function(spec)
-        check_class(spec.target)
         path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name)
         document = Source::SourceReader.read(path)
-        node = Parser::RubyParser.new(document.text, path).parse(line, spec.method_name)
-        Transformer::FunctionTransformer.new(path).transform(node, spec)
+        parser = ImplementationParser.new(document.text, path)
+        names = parser.index_constants([*Environment::CORE, spec.target.name])
+        node = parser.parse(line, spec.method_name)
+        [Transformer::FunctionTransformer.new(path).transform(node, spec), names]
       end
     end
   end

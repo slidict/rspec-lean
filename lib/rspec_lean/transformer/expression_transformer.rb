@@ -49,7 +49,8 @@ module RSpecLean
           @spec.syntax == :rspec && node.receiver.nil? && node.name == :described_class &&
             !node.arguments && plain_call?(node)
         else
-          node.location.slice.delete_prefix("::") == @spec.target.name
+          # DeclarationParser already resolved and checked this constant.
+          node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
         end
       end
     end
