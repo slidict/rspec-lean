@@ -103,3 +103,29 @@ RSpec.describe "Declarations that share a file, with a custom subject" do
     end
   end
 end
+
+RSpec.describe "Declarations with unrelated sibling examples" do
+  include SiblingDeclarations
+
+  it "ignores tagged examples and unsupported sibling proof bodies" do
+    Tempfile.create(["proofs", ".rb"]) do |file|
+      file.write(<<~RUBY)
+        RSpec.describe Calculator do
+          it "configures another object", slow: true do
+            helper.configure
+          end
+          prove :increment, a: Integer do |a|
+            expect(subject.increment(a)).to eq(a + 1)
+          end
+          prove :add, a: Integer, b: Integer do |a, b|
+            allow(subject).to receive(:add)
+          end
+        end
+      RUBY
+      file.flush
+      first, sibling = specifications(file.path, :rspec)
+      expect(analyse(first).target.name).to eq(:increment)
+      expect { analyse(sibling) }.to raise_error(RSpecLean::SpecificationError, /unsupported/)
+    end
+  end
+end

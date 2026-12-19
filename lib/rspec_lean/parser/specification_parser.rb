@@ -34,14 +34,7 @@ module RSpecLean
           node.block.is_a?(Prism::BlockNode) && node.block.location.start_line == line
       end
 
-      # The declaration being analysed. Subclasses may add checks that only
-      # apply to it. Other declarations in the same file use parse_declaration.
       def declaration(call)
-        parse_declaration(call)
-      end
-
-      # The shape of any declaration, without checks tied to the one being analysed.
-      def parse_declaration(call)
         unsupported(call) if call.receiver
         args = arguments(call).dup
         target = target_node(args.shift || call) unless rspec?

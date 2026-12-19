@@ -69,7 +69,7 @@ module RSpecLean
         return true if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
         return false unless node.is_a?(Prism::CallNode) && node.block
 
-        (GROUPS + %i[it specify example shared_context shared_examples let let!]).include?(node.name)
+        example_block?(node) || (GROUPS + %i[shared_context shared_examples let let!]).include?(node.name)
       end
 
       def check_parent(parent)
