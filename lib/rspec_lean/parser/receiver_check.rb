@@ -23,8 +23,8 @@ module RSpecLean
         constant(receiver)
         return false unless @target
 
-        actual = resolve_path(receiver.full_name)
-        expected = rspec? ? resolve_path("::#{@target.delete_prefix('::')}") : resolve_path(@target.full_name)
+        actual = resolve_path(constant_name(receiver))
+        expected = rspec? ? resolve_path("::#{@target.delete_prefix('::')}") : resolve_path(constant_name(@target))
         actual.is_a?(Class) && BasicObject.instance_method(:equal?).bind_call(actual, expected)
       end
 
@@ -69,7 +69,7 @@ module RSpecLean
           next unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
 
           constant(node.constant_path)
-          scopes.unshift(resolve_path(node.constant_path.full_name, scopes))
+          scopes.unshift(resolve_path(constant_name(node.constant_path), scopes))
         end
         scopes
       end

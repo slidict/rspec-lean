@@ -191,6 +191,58 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "lexical resolution" do
   end
 end
 
+RSpec.describe RSpecLean::Parser::SpecificationParser, "leading :: lexical resolution" do
+  include_context "source strings"
+
+  before do
+    stub_const("Billing", Module.new)
+    stub_const("Billing::Calculator", Class.new)
+    stub_const("Other", Module.new)
+    stub_const("Other::Billing", Module.new)
+    stub_const("Other::Billing::Calculator", Class.new)
+  end
+
+  it "resolves leading :: lexical scopes from the root instead of enclosing modules" do
+    %w[class module].each do |keyword|
+      code = "module Other; #{keyword} ::Billing; RSpec.describe Calculator do " \
+             "prove(:m) { assert(Calculator.new.m) }; end; end; end"
+      parser = described_class.new(code, "proof.rb")
+      expect { parser.parse(1, target_name: "Billing::Calculator", method_parameters: []) }.not_to raise_error
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "constant_name" do
+  include_context "source strings"
+
+  let(:parser) { described_class.new("", "proof.rb") }
+  let(:leaf_a) { Prism.parse("A").value.statements.body.first }
+  let(:leaf_b) { Prism.parse("B").value.statements.body.first }
+
+  before { parser }
+
+  { "A::B" => "A::B", "::A::B" => "::A::B", "::A" => "::A" }.each do |source, expected|
+    it "formats #{source} using the active Prism API" do
+      node = Prism.parse(source).value.statements.body.first
+      expect(parser.send(:constant_name, node)).to eq(expected)
+    end
+  end
+
+  it "supports Prism nodes exposing #child instead of #name" do
+    path = Data.define(:parent, :child)
+    expect(parser.send(:constant_name, path.new(leaf_a, leaf_b))).to eq("A::B")
+    expect(parser.send(:constant_name, path.new(path.new(nil, leaf_a), leaf_b))).to eq("::A::B")
+    expect(parser.send(:constant_name, path.new(nil, leaf_a))).to eq("::A")
+  end
+
+  it "supports Prism nodes exposing #name" do
+    path = Data.define(:parent, :name)
+    expect(parser.send(:constant_name, path.new(leaf_a, :B))).to eq("A::B")
+    expect(parser.send(:constant_name, path.new(path.new(nil, :A), :B))).to eq("::A::B")
+    expect(parser.send(:constant_name, path.new(nil, :A))).to eq("::A")
+  end
+end
+
 RSpec.describe RSpecLean::Parser::SpecificationParser, "group definition" do
   include_context "proof strings"
 

@@ -22,6 +22,7 @@ separator=',[ ]+'
 case "$name" in
   rspec-lean)
     framework=rspec-core
+    adapter=rspec/lean
     other=minitest
     other_adapter=minitest/lean
     no_pending="(${separator}0 pending)?[[:space:]]*$"
@@ -31,6 +32,7 @@ case "$name" in
     ;;
   minitest-lean)
     framework=minitest
+    adapter=minitest/lean
     other=rspec-core
     other_adapter=rspec/lean
     no_errors="${separator}0 errors${separator}0 skips[[:space:]]*$"
@@ -64,10 +66,57 @@ version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
 package="pkg/$name-$version.gem"
 [ -f "$root/$package" ] || fail "missing $package; run bundle exec rake build first"
 
+install_pinned() {
+  dep=$1
+  req=$2
+  if ! output=$(isolated gem install --norc --no-document --conservative "$dep" -v "$req" 2>&1); then
+    fail "installing $dep ($req) failed: $(printf '%s' "$output" | tr '\n' ' ')"
+  fi
+}
+
+verify_loaded_version() {
+  dep=$1
+  req=$2
+  err_file="$work/verify.err"
+  if ! actual=$(isolated ruby -e '
+    dep, req, adapter = ARGV
+    require adapter
+    actual = case dep
+             when "prism"
+               # rspec_lean requires prism lazily when parsing a source file.
+               require "prism"
+               Prism::VERSION
+             when "rspec-core"
+               RSpec::Core::Version::STRING
+             when "minitest"
+               Minitest::VERSION
+             else
+               abort "unknown dependency #{dep}"
+             end
+    unless Gem::Requirement.new(req.split(",")).satisfied_by?(Gem::Version.new(actual))
+      abort "#{dep} #{actual} does not satisfy #{req}"
+    end
+    print actual
+  ' "$dep" "$req" "$adapter" 2>"$err_file"); then
+    detail=$(cat "$err_file")
+    [ -z "$actual" ] || detail="${detail:+$detail
+}$actual"
+    fail_with_output "expected loaded $dep to satisfy $req" "$detail"
+  fi
+  printf 'ok: loaded %s %s with %s (satisfies %s)\n' "$dep" "$actual" "$adapter" "$req"
+}
+
+if [ -n "${RSPEC_LEAN_PRISM_VERSION:-}" ]; then
+  install_pinned prism "$RSPEC_LEAN_PRISM_VERSION"
+fi
+if [ -n "${RSPEC_LEAN_FRAMEWORK_VERSION:-}" ]; then
+  install_pinned "$framework" "$RSPEC_LEAN_FRAMEWORK_VERSION"
+fi
+
 if ! output=$(isolated gem install --norc --no-document "$root/$package" 2>&1); then
   fail "installing $name failed: $(printf '%s' "$output" | tr '\n' ' ')"
 fi
-printf 'ok: installed %s in a clean gem home\n' "$name"
+printf 'ok: installed %s in an isolated gem home\n' "$name"
 
 gems=$(isolated gem list --norc --local) || fail "cannot list installed gems"
 printf '%s\n' "$gems" | grep -Eq "^$name " || fail "$name is missing from the gem list"
@@ -78,6 +127,13 @@ fi
 printf 'ok: %s is installed without %s\n' "$framework" "$other"
 printf 'Dependency versions:\n'
 printf '%s\n' "$gems" | grep -E "^($framework|prism) "
+
+if [ -n "${RSPEC_LEAN_PRISM_VERSION:-}" ]; then
+  verify_loaded_version prism "$RSPEC_LEAN_PRISM_VERSION"
+fi
+if [ -n "${RSPEC_LEAN_FRAMEWORK_VERSION:-}" ]; then
+  verify_loaded_version "$framework" "$RSPEC_LEAN_FRAMEWORK_VERSION"
+fi
 
 if ! output=$(isolated ruby -e '
   adapter = ARGV.fetch(0)

@@ -25,6 +25,6 @@ Gem::Specification.new do |spec|
   end + %w[LICENSE README.md lean-toolchain]
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "prism", ">= 0.19", "< 2"
+  spec.add_dependency "prism", ">= 0.19", "< 3"
   spec.add_dependency "rspec-core", "~> 3.0"
 end
