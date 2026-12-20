@@ -19,11 +19,13 @@ project and gem home on exit.
 
 Set `RSPEC_LEAN_PRISM_VERSION` or `RSPEC_LEAN_FRAMEWORK_VERSION` to a RubyGems
 version requirement (for example, `0.19.0`, `~> 1.0`, or `">= 2.3, < 3"`) to
-preinstall `prism` or the selected framework (`rspec-core` or `minitest`)
-before installing the built gem, then verify that the version loaded with the
-adapter satisfies the requirement. Empty values are ignored. When checking
-`minitest-lean` with Prism 0.19.0, set `RSPEC_LEAN_FRAMEWORK_VERSION="< 6"`
-because Minitest 6 requires Prism 1.5 or later.
+ensure `prism` or the selected framework (`rspec-core` or `minitest`) is
+installed with `--conservative` before installing the built gem (reusing a
+compatible Ruby default gem without rebuilding it, such as Prism `0.19.0` on
+Ruby 3.3), then verify that the version loaded with the adapter satisfies the
+requirement. Empty values are ignored. When checking `minitest-lean` with
+Prism 0.19.0, set `RSPEC_LEAN_FRAMEWORK_VERSION="< 6"` because Minitest 6
+requires Prism 1.5 or later.
 
 Put the Lean version pinned in [lean-toolchain](../lean-toolchain) on `PATH` to
 run the proof checks. Without Lean, the script runs the install, dependency

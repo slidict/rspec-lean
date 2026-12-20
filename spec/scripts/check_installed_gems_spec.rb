@@ -19,7 +19,10 @@ module InstalledGemScript
       exit 2
     fi
     case "$1" in
-      install) mkdir -p "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec" ;;
+      install)
+        printf '%%s\\n' "$*" >> %s
+        mkdir -p "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec"
+        ;;
       list) printf '%%s\\n' %s ;;
       *) exit 2 ;;
     esac
@@ -44,11 +47,15 @@ module InstalledGemScript
     esac
   SH
 
-  def stage_checkout(dir)
+  def stage_checkout(dir, name = nil)
     [SCRIPT, "lib/rspec_lean/version.rb"].each do |file|
       FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
       FileUtils.cp(File.join(ROOT, file), File.join(dir, file))
     end
+    return unless name
+
+    FileUtils.mkdir_p(File.join(dir, "pkg"))
+    FileUtils.touch(File.join(dir, "pkg/#{name}-#{RSpecLean::VERSION}.gem"))
   end
 
   ADAPTER_STUBS = {
@@ -58,15 +65,26 @@ module InstalledGemScript
 
   def run_stubbed(name: "minitest-lean", env: {}, **options)
     Dir.mktmpdir do |dir|
-      stage_checkout(dir)
-      FileUtils.mkdir_p(File.join(dir, "pkg"))
-      FileUtils.touch(File.join(dir, "pkg/#{name}-#{RSpecLean::VERSION}.gem"))
-      bin = File.join(dir, "bin")
-      make_stub_path(bin, name, **options.except(:lean))
+      stage_checkout(dir, name)
+      bin = make_stub_path(File.join(dir, "bin"), name, **options.except(:lean))
       File.write(File.join(bin, "lean"), "#!/bin/sh\nexit 1\n", perm: 0o700) if options[:lean]
-      stub_env = { "PATH" => bin, "RSPEC_LEAN_REQUIRE_LEAN" => nil }.merge(env)
-      Open3.capture3(stub_env, File.join(bin, "sh"), File.join(dir, SCRIPT), name)
+      result = invoke_stub(bin, dir, name, env)
+      yield File.readlines("#{dir}/gem.log", chomp: true) if block_given?
+      result
     end
+  end
+
+  def invoke_stub(bin, dir, name, env)
+    Open3.capture3({ "PATH" => bin, "RSPEC_LEAN_REQUIRE_LEAN" => nil }.merge(env),
+                   File.join(bin, "sh"), File.join(dir, SCRIPT), name)
+  end
+
+  def write_gem_stub(bin, name, other_framework)
+    frameworks = ["minitest (6.1.0)", "rspec-core (3.13.7)"]
+    frameworks.reverse! if name == "rspec-lean"
+    gems = ["#{name} (#{RSpecLean::VERSION})", "prism (1.9.0)", *frameworks.take(other_framework ? 2 : 1)]
+    log = Shellwords.escape(File.join(File.dirname(bin), "gem.log"))
+    File.write(File.join(bin, "gem"), format(GEM_STUB, log, Shellwords.join(gems)), perm: 0o700)
   end
 
   def make_stub_path(bin, name, other_framework: false, summary_suffix: "", stderr_warning: nil)
@@ -74,12 +92,10 @@ module InstalledGemScript
     %w[sh env dirname mktemp mkdir cat grep rm cp tail tr].each do |command|
       FileUtils.ln_s(LeanToolchain.find(command), File.join(bin, command))
     end
-    frameworks = ["minitest (6.1.0)", "rspec-core (3.13.7)"]
-    frameworks.reverse! if name == "rspec-lean"
-    gems = ["#{name} (#{RSpecLean::VERSION})", "prism (1.9.0)", *frameworks.take(other_framework ? 2 : 1)]
-    File.write(File.join(bin, "gem"), format(GEM_STUB, Shellwords.join(gems)), perm: 0o700)
+    write_gem_stub(bin, name, other_framework)
     stub_lib = write_stub_lib(bin, name, stderr_warning)
     write_test_stubs(bin, summary_suffix, stub_lib)
+    bin
   end
 
   def write_stub_lib(bin, name, stderr_warning)
@@ -155,11 +171,11 @@ RSpec.describe "scripts/check-installed-gems.sh version checks" do
   include InstalledGemScript
 
   it "accepts a loaded Prism version that satisfies RSPEC_LEAN_PRISM_VERSION" do
-    out, err, status = run_stubbed(
-      env: { "RSPEC_LEAN_PRISM_VERSION" => "~> 1.0" },
-      stderr_warning: "adapter warning"
-    )
+    gem_calls = nil
+    opts = { env: { "RSPEC_LEAN_PRISM_VERSION" => "~> 1.0" }, stderr_warning: "adapter warning" }
+    out, err, status = run_stubbed(**opts) { |calls| gem_calls = calls }
     expect(status).to be_success, err
+    expect(gem_calls.first).to eq("install --norc --no-document --conservative prism -v ~> 1.0")
     expect(out).to include("ok: loaded prism 1.9.0 with minitest/lean (satisfies ~> 1.0)")
     expect(out).not_to include("adapter warning")
   end

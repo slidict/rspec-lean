@@ -69,7 +69,7 @@ package="pkg/$name-$version.gem"
 install_pinned() {
   dep=$1
   req=$2
-  if ! output=$(isolated gem install --norc --no-document "$dep" -v "$req" 2>&1); then
+  if ! output=$(isolated gem install --norc --no-document --conservative "$dep" -v "$req" 2>&1); then
     fail "installing $dep ($req) failed: $(printf '%s' "$output" | tr '\n' ' ')"
   fi
 }

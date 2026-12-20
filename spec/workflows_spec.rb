@@ -226,11 +226,12 @@ RSpec.describe "ci.yml oldest Prism" do
   let(:job) { jobs.fetch("oldest-prism") }
   let(:steps) { job.fetch("steps") }
 
-  it "runs on Ruby 3.2 with the oldest Prism Gemfile and Lean required" do
+  it "runs on Ruby 3.3 with the oldest Prism Gemfile, --prefer-local, and Lean required" do
     expect(job.fetch("env")).to include("BUNDLE_GEMFILE" => ".github/gemfiles/oldest-prism.Gemfile",
                                         "RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
     ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
-    expect(ruby_setup.dig("with", "ruby-version")).to eq("3.2")
+    expect(ruby_setup.dig("with", "ruby-version")).to eq("3.3")
+    expect(steps.map { |step| step["run"] }).to include("bundle install --prefer-local")
     gemfile = File.read(File.join(Workflows::ROOT, ".github/gemfiles/oldest-prism.Gemfile"))
     expect(gemfile).to include('gem "prism", "0.19.0"', 'gem "minitest", ">= 5.0", "< 6"')
     expect(File.read(File.join(Workflows::ROOT, ".gitignore")))

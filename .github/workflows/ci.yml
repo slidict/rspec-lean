@@ -155,9 +155,10 @@ jobs:
           RSPEC_LEAN_PRISM_VERSION: ${{ matrix.prism_version }}
         run: sh scripts/check-installed-gems.sh ${{ matrix.gem }}
 
-  # Verifies the oldest supported Prism release (0.19.0) on Ruby 3.2, covering
-  # unit tests, ordinary and proof examples, and both built gems (including
-  # rejection of a violating implementation).
+  # Verifies the oldest supported Prism release (0.19.0) on Ruby 3.3, where
+  # it ships as a default gem, covering unit tests, ordinary and proof
+  # examples, and both built gems (including rejection of a violating
+  # implementation).
   oldest-prism:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -174,8 +175,9 @@ jobs:
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: false
-          ruby-version: "3.2"
-      - run: bundle install
+          ruby-version: "3.3"
+      # Prefer Ruby's default prism 0.19.0 instead of compiling it from source.
+      - run: bundle install --prefer-local
       - name: Verify Prism 0.19.0 is loaded
         run: |
           bundle exec ruby -rprism -e 'abort "Expected prism 0.19.0, got #{Prism::VERSION}" unless Prism::VERSION == "0.19.0"'
