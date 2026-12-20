@@ -185,24 +185,35 @@ RSpec.describe "ci.yml installed gems" do
   let(:steps) { job.fetch("steps") }
   let(:check) { "sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
 
-  it "checks both built gems on the oldest and newest Ruby versions in CI" do
+  it "checks both built gems on the oldest, Prism 1.x, and newest Ruby versions in CI" do
     matrix_rubies = jobs.fetch("test").dig("strategy", "matrix", "ruby")
+    oldest, newest = matrix_rubies.minmax_by { |version| Gem::Version.new(version) }
+    entries = job.dig("strategy", "matrix", "include")
     expect(matrix_rubies.map(&:to_s)).to all(match(/\A\d+(?:\.\d+)*\z/)), "CI Ruby versions must be numeric"
-    rubies = matrix_rubies.minmax_by { |version| Gem::Version.new(version) }
-    expect(job.dig("strategy", "matrix")).to eq("gem" => %w[rspec-lean minitest-lean], "ruby" => rubies)
+    expect(job.dig("strategy", "matrix").keys).to eq(["include"])
+    %w[rspec-lean minitest-lean].each do |gem|
+      expect(entries).to include({ "gem" => gem, "ruby" => oldest, "prism_version" => "" },
+                                 { "gem" => gem, "ruby" => newest, "prism_version" => ">= 2.3, < 3" })
+      prism1 = entries.select { |entry| entry["gem"] == gem && entry["prism_version"]&.start_with?("~> 1.") }
+      expect(prism1.size).to eq(1)
+      expect(matrix_rubies).to include(prism1.first["ruby"])
+    end
+  end
+end
+
+RSpec.describe "ci.yml installed gems steps" do
+  let(:jobs) { Workflows.jobs("ci.yml") }
+  let(:job) { jobs.fetch("installed-gems") }
+  let(:steps) { job.fetch("steps") }
+  let(:check) { "sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
+
+  it "uses the matrix Ruby version, builds first, and installs Lean" do
     ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
     expect(ruby_setup.dig("with", "ruby-version")).to eq("${{ matrix.ruby }}")
-  end
-
-  it "builds before checking the installed gem with Lean required" do
     commands = steps.filter_map { |step| step["run"] }
     expect(commands.index("bundle exec rake build")).to be < commands.index(check)
     expect(steps.find { |step| step["run"] == check }.fetch("env"))
-      .to include("RSPEC_LEAN_REQUIRE_LEAN" => "1",
-                  "RSPEC_LEAN_PRISM_VERSION" => "${{ matrix.ruby == '4.0' && '>= 2.3, < 3' || '' }}")
-  end
-
-  it "installs the same Lean before checking the installed gem" do
+      .to include("RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_PRISM_VERSION" => "${{ matrix.prism_version }}")
     install = steps.find { |step| step["name"] == "Install Lean" }
     expect(install).to be_a(Hash).and eq(jobs.fetch("lean").fetch("steps").find { |s| s["name"] == "Install Lean" })
     expect(steps.index(install)).to be < steps.index { |step| step["run"] == check }
@@ -220,9 +231,25 @@ RSpec.describe "ci.yml oldest Prism" do
                                         "RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
     ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
     expect(ruby_setup.dig("with", "ruby-version")).to eq("3.2")
-    expect(File.read(File.join(Workflows::ROOT, ".github/gemfiles/oldest-prism.Gemfile")))
-      .to include('gem "prism", "0.19.0"')
+    gemfile = File.read(File.join(Workflows::ROOT, ".github/gemfiles/oldest-prism.Gemfile"))
+    expect(gemfile).to include('gem "prism", "0.19.0"', 'gem "minitest", ">= 5.0", "< 6"')
+    expect(File.read(File.join(Workflows::ROOT, ".gitignore")))
+      .to include("/.github/gemfiles/oldest-prism.Gemfile.lock")
   end
+
+  it "verifies that Prism 0.19.0 is loaded before installing Lean" do
+    verify = steps.find { |step| step["name"] == "Verify Prism 0.19.0 is loaded" }
+    expected = "bundle exec ruby -rprism -e " \
+               "'abort \"Expected prism 0.19.0, got \#{Prism::VERSION}\" unless Prism::VERSION == \"0.19.0\"'"
+    expect(verify["run"].strip).to eq(expected)
+    expect(steps.index(verify)).to be < steps.index { |step| step["name"] == "Install Lean" }
+  end
+end
+
+RSpec.describe "ci.yml oldest Prism steps" do
+  let(:jobs) { Workflows.jobs("ci.yml") }
+  let(:job) { jobs.fetch("oldest-prism") }
+  let(:steps) { job.fetch("steps") }
 
   it "installs the same Lean and runs unit tests, examples and built gem checks" do
     install = steps.find { |step| step["name"] == "Install Lean" }

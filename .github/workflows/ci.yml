@@ -102,8 +102,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gem: [rspec-lean, minitest-lean]
-        ruby: ["3.2", "4.0"]
+        include:
+          - gem: rspec-lean
+            ruby: "3.2"
+            prism_version: ""
+          - gem: minitest-lean
+            ruby: "3.2"
+            prism_version: ""
+          - gem: rspec-lean
+            ruby: "3.4"
+            prism_version: "~> 1.0"
+          - gem: minitest-lean
+            ruby: "3.4"
+            prism_version: "~> 1.0"
+          - gem: rspec-lean
+            ruby: "4.0"
+            prism_version: ">= 2.3, < 3"
+          - gem: minitest-lean
+            ruby: "4.0"
+            prism_version: ">= 2.3, < 3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,7 +152,7 @@ jobs:
       - name: Check installed gem
         env:
           RSPEC_LEAN_REQUIRE_LEAN: "1"
-          RSPEC_LEAN_PRISM_VERSION: ${{ matrix.ruby == '4.0' && '>= 2.3, < 3' || '' }}
+          RSPEC_LEAN_PRISM_VERSION: ${{ matrix.prism_version }}
         run: sh scripts/check-installed-gems.sh ${{ matrix.gem }}
 
   # Verifies the oldest supported Prism release (0.19.0) on Ruby 3.2, covering
@@ -160,7 +177,8 @@ jobs:
           ruby-version: "3.2"
       - run: bundle install
       - name: Verify Prism 0.19.0 is loaded
-        run: bundle exec ruby -rprism -e 'abort "Expected prism 0.19.0, got #{Prism::VERSION}" unless Prism::VERSION == "0.19.0"'
+        run: |
+          bundle exec ruby -rprism -e 'abort "Expected prism 0.19.0, got #{Prism::VERSION}" unless Prism::VERSION == "0.19.0"'
       # Same steps as Dockerfile.dev: elan v4.5.0 checked against its SHA-256,
       # no default toolchain, then the toolchain pinned in lean-toolchain.
       - name: Install Lean

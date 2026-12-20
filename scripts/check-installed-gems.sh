@@ -22,6 +22,7 @@ separator=',[ ]+'
 case "$name" in
   rspec-lean)
     framework=rspec-core
+    adapter=rspec/lean
     other=minitest
     other_adapter=minitest/lean
     no_pending="(${separator}0 pending)?[[:space:]]*$"
@@ -31,6 +32,7 @@ case "$name" in
     ;;
   minitest-lean)
     framework=minitest
+    adapter=minitest/lean
     other=rspec-core
     other_adapter=rspec/lean
     no_errors="${separator}0 errors${separator}0 skips[[:space:]]*$"
@@ -75,17 +77,18 @@ install_pinned() {
 verify_loaded_version() {
   dep=$1
   req=$2
+  err_file="$work/verify.err"
   if ! actual=$(isolated ruby -e '
-    dep, req = ARGV
+    dep, req, adapter = ARGV
+    require adapter
     actual = case dep
              when "prism"
+               # rspec_lean requires prism lazily when parsing a source file.
                require "prism"
                Prism::VERSION
              when "rspec-core"
-               require "rspec/core"
                RSpec::Core::Version::STRING
              when "minitest"
-               require "minitest"
                Minitest::VERSION
              else
                abort "unknown dependency #{dep}"
@@ -94,10 +97,13 @@ verify_loaded_version() {
       abort "#{dep} #{actual} does not satisfy #{req}"
     end
     print actual
-  ' "$dep" "$req" 2>&1); then
-    fail_with_output "expected loaded $dep to satisfy $req" "$actual"
+  ' "$dep" "$req" "$adapter" 2>"$err_file"); then
+    detail=$(cat "$err_file")
+    [ -z "$actual" ] || detail="${detail:+$detail
+}$actual"
+    fail_with_output "expected loaded $dep to satisfy $req" "$detail"
   fi
-  printf 'ok: loaded %s %s (satisfies %s)\n' "$dep" "$actual" "$req"
+  printf 'ok: loaded %s %s with %s (satisfies %s)\n' "$dep" "$actual" "$adapter" "$req"
 }
 
 if [ -n "${RSPEC_LEAN_PRISM_VERSION:-}" ]; then
@@ -110,7 +116,7 @@ fi
 if ! output=$(isolated gem install --norc --no-document "$root/$package" 2>&1); then
   fail "installing $name failed: $(printf '%s' "$output" | tr '\n' ' ')"
 fi
-printf 'ok: installed %s in a clean gem home\n' "$name"
+printf 'ok: installed %s in an isolated gem home\n' "$name"
 
 gems=$(isolated gem list --norc --local) || fail "cannot list installed gems"
 printf '%s\n' "$gems" | grep -Eq "^$name " || fail "$name is missing from the gem list"
