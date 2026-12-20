@@ -38,7 +38,8 @@ module RSpecLean
 
       def rspec_constant?(node)
         case node
-        in Prism::ConstantReadNode[name: :RSpec] | Prism::ConstantPathNode[name: :RSpec, parent: nil] then true
+        in Prism::ConstantReadNode[name: :RSpec] then true
+        in Prism::ConstantPathNode[parent: nil] then constant_name(node) == "::RSpec"
         else false
         end
       end

@@ -19,7 +19,7 @@ module InstalledGemScript
       exit 2
     fi
     case "$1" in
-      install) mkdir "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec" ;;
+      install) mkdir -p "$GEM_HOME/bin" && cp "$(dirname "$0")/rspec" "$GEM_HOME/bin/rspec" ;;
       list) printf '%%s\\n' %s ;;
       *) exit 2 ;;
     esac
@@ -126,6 +126,28 @@ RSpec.describe "scripts/check-installed-gems.sh without Lean" do
 
   it "omits an empty timeout from the isolated environment" do
     out, err, status = run_stubbed(env: { "RSPEC_LEAN_TIMEOUT" => "" })
+    expect(status).to be_success, err
+    expect(out).to include("passes all 16 cases")
+  end
+end
+
+RSpec.describe "scripts/check-installed-gems.sh version checks" do
+  include InstalledGemScript
+
+  it "rejects a loaded Prism version that does not satisfy RSPEC_LEAN_PRISM_VERSION" do
+    _, err, status = run_stubbed(env: { "RSPEC_LEAN_PRISM_VERSION" => ">= 99" })
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("expected loaded prism to satisfy >= 99")
+  end
+
+  it "rejects a loaded framework version that does not satisfy RSPEC_LEAN_FRAMEWORK_VERSION" do
+    _, err, status = run_stubbed(env: { "RSPEC_LEAN_FRAMEWORK_VERSION" => "< 1" })
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include("expected loaded minitest to satisfy < 1")
+  end
+
+  it "ignores empty RSPEC_LEAN_PRISM_VERSION and RSPEC_LEAN_FRAMEWORK_VERSION" do
+    out, err, status = run_stubbed(env: { "RSPEC_LEAN_PRISM_VERSION" => "", "RSPEC_LEAN_FRAMEWORK_VERSION" => "" })
     expect(status).to be_success, err
     expect(out).to include("passes all 16 cases")
   end

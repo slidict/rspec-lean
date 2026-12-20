@@ -132,4 +132,69 @@ jobs:
       - run: lean --version
       - run: lake --version
       - run: bundle exec rake build
-      - run: RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}
+      - name: Check installed gem
+        env:
+          RSPEC_LEAN_REQUIRE_LEAN: "1"
+          RSPEC_LEAN_PRISM_VERSION: ${{ matrix.ruby == '4.0' && '>= 2.3, < 3' || '' }}
+        run: sh scripts/check-installed-gems.sh ${{ matrix.gem }}
+
+  # Verifies the oldest supported Prism release (0.19.0) on Ruby 3.2, covering
+  # unit tests, ordinary and proof examples, and both built gems (including
+  # rejection of a violating implementation).
+  oldest-prism:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      BUNDLE_GEMFILE: .github/gemfiles/oldest-prism.Gemfile
+      RSPEC_LEAN_TIMEOUT: "180"
+      RSPEC_LEAN_REQUIRE_LEAN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: false
+          ruby-version: "3.2"
+      - run: bundle install
+      - name: Verify Prism 0.19.0 is loaded
+        run: bundle exec ruby -rprism -e 'abort "Expected prism 0.19.0, got #{Prism::VERSION}" unless Prism::VERSION == "0.19.0"'
+      # Same steps as Dockerfile.dev: elan v4.5.0 checked against its SHA-256,
+      # no default toolchain, then the toolchain pinned in lean-toolchain.
+      - name: Install Lean
+        env:
+          ELAN_HOME: ${{ runner.temp }}/elan
+        run: |
+          set -eu
+          curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          toolchain="$(tr -d '[:space:]' < lean-toolchain)"
+          "$ELAN_HOME/bin/elan" toolchain install "$toolchain"
+          "$ELAN_HOME/bin/elan" default "$toolchain"
+          lean_bin="$(cd / && "$ELAN_HOME/bin/elan" which lean)"
+          dirname "$lean_bin" >> "$GITHUB_PATH"
+      - run: lean --version
+      - run: lake --version
+      - run: lake build --wfail
+        timeout-minutes: 10
+      - run: bundle exec rspec
+      - run: bundle exec rake test
+      - run: bundle exec rspec examples/spec/calculator_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_test.rb
+      - run: bundle exec rspec examples/spec/calculator_proof_spec.rb
+      - run: bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
+      - run: bundle exec rake build
+      - name: Check installed rspec-lean with Prism 0.19.0
+        env:
+          RSPEC_LEAN_PRISM_VERSION: "0.19.0"
+        run: sh scripts/check-installed-gems.sh rspec-lean
+      - name: Check installed minitest-lean with Prism 0.19.0
+        env:
+          RSPEC_LEAN_PRISM_VERSION: "0.19.0"
+          RSPEC_LEAN_FRAMEWORK_VERSION: "< 6"
+        run: sh scripts/check-installed-gems.sh minitest-lean

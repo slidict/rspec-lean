@@ -13,7 +13,7 @@ This document defines the prerequisites, dependency choices, architecture bounda
 
 ### Runtime dependencies
 
-- **`prism` (`>= 0.19`, `< 2`)** (both `rspec-lean.gemspec` and `minitest-lean.gemspec`): Parses Ruby method source and ASTs cleanly without evaluating target code. The `>= 0.19`, `< 2` range supports Ruby `>= 3.2`: Ruby 3.3 ships `prism` `0.19.0` as a default gem, Ruby 3.4+ ships `1.x`, and Ruby 3.2 can install `prism` from RubyGems, while `< 2` guards against breaking major changes. Adjust the lower bound if later implementation relies on APIs introduced after `0.19`.
+- **`prism` (`>= 0.19`, `< 3`)** (both `rspec-lean.gemspec` and `minitest-lean.gemspec`): Parses Ruby method source and ASTs cleanly without evaluating target code. The `>= 0.19`, `< 3` range supports Ruby `>= 3.2`: Ruby 3.3 ships `prism` `0.19.0` as a default gem, Ruby 3.4+ ships `1.x`, and Ruby 3.2 can install `prism` from RubyGems, while `< 3` allows Prism 2.x and guards against breaking major changes. Adjust the lower bound if later implementation relies on APIs introduced after `0.19`.
 - **`rspec-core` (`~> 3.0`)** (`rspec-lean.gemspec` only): Provides RSpec's runner, configuration, and example lifecycle integration without forcing `rspec-expectations` or `rspec-mocks` as runtime dependencies.
 - **`minitest` (`>= 5.0, < 7`)** (`minitest-lean.gemspec` only): Provides Minitest's test base classes and runner integration. Neither gem depends on the other test framework.
 

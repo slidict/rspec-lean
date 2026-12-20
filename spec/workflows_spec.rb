@@ -183,7 +183,7 @@ RSpec.describe "ci.yml installed gems" do
   let(:jobs) { Workflows.jobs("ci.yml") }
   let(:job) { jobs.fetch("installed-gems") }
   let(:steps) { job.fetch("steps") }
-  let(:check) { "RSPEC_LEAN_REQUIRE_LEAN=1 sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
+  let(:check) { "sh scripts/check-installed-gems.sh ${{ matrix.gem }}" }
 
   it "checks both built gems on the oldest and newest Ruby versions in CI" do
     matrix_rubies = jobs.fetch("test").dig("strategy", "matrix", "ruby")
@@ -196,16 +196,53 @@ RSpec.describe "ci.yml installed gems" do
 
   it "builds before checking the installed gem with Lean required" do
     commands = steps.filter_map { |step| step["run"] }
-    build = "bundle exec rake build"
-    expect(commands).to include(build, check)
-    expect(commands.index(build)).to be < commands.index(check)
+    expect(commands.index("bundle exec rake build")).to be < commands.index(check)
+    expect(steps.find { |step| step["run"] == check }.fetch("env"))
+      .to include("RSPEC_LEAN_REQUIRE_LEAN" => "1",
+                  "RSPEC_LEAN_PRISM_VERSION" => "${{ matrix.ruby == '4.0' && '>= 2.3, < 3' || '' }}")
   end
 
   it "installs the same Lean before checking the installed gem" do
-    lean = jobs.fetch("lean")
     install = steps.find { |step| step["name"] == "Install Lean" }
-    expect(install).to be_a(Hash).and eq(lean.fetch("steps").find { |step| step["name"] == "Install Lean" })
+    expect(install).to be_a(Hash).and eq(jobs.fetch("lean").fetch("steps").find { |s| s["name"] == "Install Lean" })
     expect(steps.index(install)).to be < steps.index { |step| step["run"] == check }
     expect(job.fetch("env")).to include("RSPEC_LEAN_TIMEOUT" => "180")
+  end
+end
+
+RSpec.describe "ci.yml oldest Prism" do
+  let(:jobs) { Workflows.jobs("ci.yml") }
+  let(:job) { jobs.fetch("oldest-prism") }
+  let(:steps) { job.fetch("steps") }
+
+  it "runs on Ruby 3.2 with the oldest Prism Gemfile and Lean required" do
+    expect(job.fetch("env")).to include("BUNDLE_GEMFILE" => ".github/gemfiles/oldest-prism.Gemfile",
+                                        "RSPEC_LEAN_REQUIRE_LEAN" => "1", "RSPEC_LEAN_TIMEOUT" => "180")
+    ruby_setup = steps.find { |step| step["uses"]&.start_with?("ruby/setup-ruby@") }
+    expect(ruby_setup.dig("with", "ruby-version")).to eq("3.2")
+    expect(File.read(File.join(Workflows::ROOT, ".github/gemfiles/oldest-prism.Gemfile")))
+      .to include('gem "prism", "0.19.0"')
+  end
+
+  it "installs the same Lean and runs unit tests, examples and built gem checks" do
+    install = steps.find { |step| step["name"] == "Install Lean" }
+    expect(install).to be_a(Hash).and eq(jobs.fetch("lean").fetch("steps").find { |s| s["name"] == "Install Lean" })
+    expect(Workflows.runs(job)).to include(
+      "lake build --wfail", "bundle exec rspec\n", "bundle exec rake test",
+      "examples/spec/calculator_spec.rb", "examples/test/calculator_test.rb",
+      "examples/spec/calculator_proof_spec.rb", "examples/test/calculator_proof_test.rb", "bundle exec rake build"
+    )
+  end
+end
+
+RSpec.describe "ci.yml oldest Prism installed gems" do
+  let(:steps) { Workflows.jobs("ci.yml").fetch("oldest-prism").fetch("steps") }
+
+  it "pins Prism 0.19.0 for both gems and Minitest < 6 for minitest-lean" do
+    rspec_check = steps.find { |step| step["run"] == "sh scripts/check-installed-gems.sh rspec-lean" }
+    minitest_check = steps.find { |step| step["run"] == "sh scripts/check-installed-gems.sh minitest-lean" }
+    expect(rspec_check.fetch("env")).to include("RSPEC_LEAN_PRISM_VERSION" => "0.19.0")
+    expect(minitest_check.fetch("env")).to include("RSPEC_LEAN_PRISM_VERSION" => "0.19.0",
+                                                   "RSPEC_LEAN_FRAMEWORK_VERSION" => "< 6")
   end
 end

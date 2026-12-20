@@ -64,6 +64,49 @@ version=$(isolated ruby --disable-gems -r "$root/lib/rspec_lean/version.rb" \
 package="pkg/$name-$version.gem"
 [ -f "$root/$package" ] || fail "missing $package; run bundle exec rake build first"
 
+install_pinned() {
+  dep=$1
+  req=$2
+  if ! output=$(isolated gem install --norc --no-document "$dep" -v "$req" 2>&1); then
+    fail "installing $dep ($req) failed: $(printf '%s' "$output" | tr '\n' ' ')"
+  fi
+}
+
+verify_loaded_version() {
+  dep=$1
+  req=$2
+  if ! actual=$(isolated ruby -e '
+    dep, req = ARGV
+    actual = case dep
+             when "prism"
+               require "prism"
+               Prism::VERSION
+             when "rspec-core"
+               require "rspec/core"
+               RSpec::Core::Version::STRING
+             when "minitest"
+               require "minitest"
+               Minitest::VERSION
+             else
+               abort "unknown dependency #{dep}"
+             end
+    unless Gem::Requirement.new(req.split(",")).satisfied_by?(Gem::Version.new(actual))
+      abort "#{dep} #{actual} does not satisfy #{req}"
+    end
+    print actual
+  ' "$dep" "$req" 2>&1); then
+    fail_with_output "expected loaded $dep to satisfy $req" "$actual"
+  fi
+  printf 'ok: loaded %s %s (satisfies %s)\n' "$dep" "$actual" "$req"
+}
+
+if [ -n "${RSPEC_LEAN_PRISM_VERSION:-}" ]; then
+  install_pinned prism "$RSPEC_LEAN_PRISM_VERSION"
+fi
+if [ -n "${RSPEC_LEAN_FRAMEWORK_VERSION:-}" ]; then
+  install_pinned "$framework" "$RSPEC_LEAN_FRAMEWORK_VERSION"
+fi
+
 if ! output=$(isolated gem install --norc --no-document "$root/$package" 2>&1); then
   fail "installing $name failed: $(printf '%s' "$output" | tr '\n' ' ')"
 fi
@@ -78,6 +121,13 @@ fi
 printf 'ok: %s is installed without %s\n' "$framework" "$other"
 printf 'Dependency versions:\n'
 printf '%s\n' "$gems" | grep -E "^($framework|prism) "
+
+if [ -n "${RSPEC_LEAN_PRISM_VERSION:-}" ]; then
+  verify_loaded_version prism "$RSPEC_LEAN_PRISM_VERSION"
+fi
+if [ -n "${RSPEC_LEAN_FRAMEWORK_VERSION:-}" ]; then
+  verify_loaded_version "$framework" "$RSPEC_LEAN_FRAMEWORK_VERSION"
+fi
 
 if ! output=$(isolated ruby -e '
   adapter = ARGV.fetch(0)
