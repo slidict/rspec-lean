@@ -73,6 +73,16 @@ module RSpecLean
         node.location.slice
       end
 
+      # Prism 0.19 raises on ConstantPathNode#full_name for leading "::" and
+      # exposes #child rather than #name before Prism 0.28.
+      def constant_name(node)
+        return node.name.to_s if node.is_a?(Prism::ConstantReadNode)
+
+        name = node.respond_to?(:name) ? node.name : node.child.name
+        prefix = node.parent ? constant_name(node.parent) : ""
+        "#{prefix}::#{name}"
+      end
+
       def block_names(block)
         params = block.parameters
         return [] unless params

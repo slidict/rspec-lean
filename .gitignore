@@ -58,3 +58,6 @@ build-iPhoneSimulator/
 
 # RSpec example status, used by --only-failures
 /.rspec_status
+
+# Generated lockfile for the oldest-prism CI Gemfile
+/.github/gemfiles/oldest-prism.Gemfile.lock

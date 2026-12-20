@@ -45,7 +45,7 @@ module RSpecLean
 
       def matches_target?(node)
         constant(node)
-        BasicObject.instance_method(:equal?).bind_call(resolve_path(node.full_name), @spec.target)
+        BasicObject.instance_method(:equal?).bind_call(resolve_path(constant_name(node)), @spec.target)
       end
 
       def check_setup(node)
@@ -94,7 +94,7 @@ module RSpecLean
         return unless parent
 
         constant(parent)
-        base = resolve_path(parent.full_name)
+        base = resolve_path(constant_name(parent))
         return if BasicObject.instance_method(:equal?).bind_call(base, resolve_path("::Minitest::Test"))
 
         unsupported(parent)

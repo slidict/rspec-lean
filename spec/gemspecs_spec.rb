@@ -10,7 +10,7 @@ RSpec.describe "Gemspec dependencies" do
 
     expect(deps.keys).to contain_exactly("prism", "rspec-core")
     expect(deps["rspec-core"]).to eq(Gem::Requirement.new("~> 3.0"))
-    expect(deps["prism"]).to eq(Gem::Requirement.new(">= 0.19", "< 2"))
+    expect(deps["prism"]).to eq(Gem::Requirement.new(">= 0.19", "< 3"))
     expect(deps).not_to have_key("minitest")
   end
 
@@ -19,7 +19,7 @@ RSpec.describe "Gemspec dependencies" do
 
     expect(deps.keys).to contain_exactly("prism", "minitest")
     expect(deps["minitest"]).to eq(Gem::Requirement.new(">= 5.0", "< 7"))
-    expect(deps["prism"]).to eq(Gem::Requirement.new(">= 0.19", "< 2"))
+    expect(deps["prism"]).to eq(Gem::Requirement.new(">= 0.19", "< 3"))
     expect(deps).not_to have_key("rspec")
     expect(deps).not_to have_key("rspec-core")
   end
