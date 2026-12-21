@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "open3"
+require "shellwords"
 require "tmpdir"
 require "yaml"
 
@@ -27,6 +28,13 @@ module Workflows
   def runs(job) = job.fetch("steps").filter_map { |step| step["run"] }.join("\n")
 
   def uses(name) = jobs(name).values.flat_map { |job| job.fetch("steps").filter_map { |step| step["uses"] } }
+
+  # Runs a step's script in bash with a temporary HOME. Exits before the script if bash did not receive that
+  # HOME (WSL's bash on Windows does not inherit it), so the script never touches the real home directory.
+  def run_in_home(script, home, env)
+    guard = %([ "$HOME" = #{home.shellescape} ] || { echo "HOME was not passed to bash" >&2; exit 97; })
+    Open3.capture2e(env.merge("HOME" => home), "bash", "-c", "#{guard}\n#{script}")
+  end
 end
 
 RSpec.describe "release.yml triggers and permissions" do
@@ -85,17 +93,17 @@ RSpec.describe "release.yml RubyGems credentials between pushes" do
   end
 
   it "removes the credentials file and empties the key variables without printing the key" do
+    skip "runs the step with a temporary HOME, which WSL's bash would not receive" if Gem.win_platform?
     run = steps.find { |step| step["name"] == "Clear rspec-lean's RubyGems key" }.fetch("run")
     Dir.mktmpdir do |home|
       FileUtils.mkdir_p(File.join(home, ".gem"))
       File.write(File.join(home, ".gem/credentials"), "---\n:rubygems_api_key: secret-key\n")
-      env_file = File.join(home, "github_env")
-      env = { "HOME" => home, "GITHUB_ENV" => env_file, "GEM_HOST_API_KEY" => "secret-key" }
-      output, status = Open3.capture2e(env, "bash", "-c", run)
-      expect(status).to be_success
+      env = { "GITHUB_ENV" => File.join(home, "github_env"), "GEM_HOST_API_KEY" => "secret-key" }
+      output, status = Workflows.run_in_home(run, home, env)
+      expect(status).to be_success, output
       expect(output).not_to include("secret-key")
       expect(File).not_to exist(File.join(home, ".gem/credentials"))
-      expect(File.read(env_file)).to eq("RUBYGEMS_API_KEY=\nBUNDLE_GEM__PUSH_KEY=\nGEM_HOST_API_KEY=\n")
+      expect(File.read(env.fetch("GITHUB_ENV"))).to eq("RUBYGEMS_API_KEY=\nBUNDLE_GEM__PUSH_KEY=\nGEM_HOST_API_KEY=\n")
     end
   end
 end
