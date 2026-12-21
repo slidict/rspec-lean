@@ -212,6 +212,18 @@ jobs:
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: bash scripts/push-gem.sh rspec-lean "$VERSION"
+      # configure-rubygems-credentials exports the key in three variables and
+      # adds it to ~/.gem/credentials, which it reads first and refuses to
+      # overwrite (Key :rubygems_api_key already set). Drop rspec-lean's key
+      # before minitest-lean gets its own.
+      - name: Clear rspec-lean's RubyGems key
+        if: steps.plan.outputs.publish_rspec_lean == 'true'
+        run: |
+          set -euo pipefail
+          rm -f "$HOME/.gem/credentials"
+          for name in RUBYGEMS_API_KEY BUNDLE_GEM__PUSH_KEY GEM_HOST_API_KEY; do
+            echo "$name=" >> "$GITHUB_ENV"
+          done
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         if: steps.plan.outputs.publish_minitest_lean == 'true'
         with:

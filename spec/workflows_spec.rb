@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "open3"
+require "shellwords"
+require "tmpdir"
 require "yaml"
 
 # Reads the workflow files.
@@ -24,6 +28,13 @@ module Workflows
   def runs(job) = job.fetch("steps").filter_map { |step| step["run"] }.join("\n")
 
   def uses(name) = jobs(name).values.flat_map { |job| job.fetch("steps").filter_map { |step| step["uses"] } }
+
+  # Runs a step's script in bash with a temporary HOME. Exits before the script if bash did not receive that
+  # HOME (WSL's bash on Windows does not inherit it), so the script never touches the real home directory.
+  def run_in_home(script, home, env)
+    guard = %([ "$HOME" = #{home.shellescape} ] || { echo "HOME was not passed to bash" >&2; exit 97; })
+    Open3.capture2e(env.merge("HOME" => home), "bash", "-c", "#{guard}\n#{script}")
+  end
 end
 
 RSpec.describe "release.yml triggers and permissions" do
@@ -64,6 +75,36 @@ RSpec.describe "release.yml publishing" do
     tag = steps.find { |step| step["name"] == "Push release tag" }
     expect(tag["if"]).to eq("steps.plan.outputs.tag_action == 'create'")
     expect(steps.index(tag)).to be < steps.index { |step| step["uses"]&.start_with?("rubygems/") }
+  end
+end
+
+RSpec.describe "release.yml RubyGems credentials between pushes" do
+  let(:steps) { Workflows.jobs("release.yml").fetch("release").fetch("steps") }
+
+  it "clears rspec-lean's RubyGems key after its push, before minitest-lean's credentials" do
+    index = ->(gem) { steps.index { |step| step["run"] == %(bash scripts/push-gem.sh #{gem} "$VERSION") } }
+    clear = steps.index { |step| step["name"] == "Clear rspec-lean's RubyGems key" }
+    expect(clear).to eq(index.call("rspec-lean") + 1)
+    expect(clear).to eq(index.call("minitest-lean") - 2)
+    expect(steps[clear]["if"]).to eq("steps.plan.outputs.publish_rspec_lean == 'true'")
+    run = steps[clear]["run"]
+    expect(run).to include('rm -f "$HOME/.gem/credentials"', 'echo "$name=" >> "$GITHUB_ENV"')
+    expect(run).to include("for name in RUBYGEMS_API_KEY BUNDLE_GEM__PUSH_KEY GEM_HOST_API_KEY; do")
+  end
+
+  it "removes the credentials file and empties the key variables without printing the key" do
+    skip "runs the step with a temporary HOME, which WSL's bash would not receive" if Gem.win_platform?
+    run = steps.find { |step| step["name"] == "Clear rspec-lean's RubyGems key" }.fetch("run")
+    Dir.mktmpdir do |home|
+      FileUtils.mkdir_p(File.join(home, ".gem"))
+      File.write(File.join(home, ".gem/credentials"), "---\n:rubygems_api_key: secret-key\n")
+      env = { "GITHUB_ENV" => File.join(home, "github_env"), "GEM_HOST_API_KEY" => "secret-key" }
+      output, status = Workflows.run_in_home(run, home, env)
+      expect(status).to be_success, output
+      expect(output).not_to include("secret-key")
+      expect(File).not_to exist(File.join(home, ".gem/credentials"))
+      expect(File.read(env.fetch("GITHUB_ENV"))).to eq("RUBYGEMS_API_KEY=\nBUNDLE_GEM__PUSH_KEY=\nGEM_HOST_API_KEY=\n")
+    end
   end
 end
 
