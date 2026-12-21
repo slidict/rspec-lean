@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "open3"
+require "tmpdir"
 require "yaml"
 
 # Reads the workflow files.
@@ -64,6 +67,36 @@ RSpec.describe "release.yml publishing" do
     tag = steps.find { |step| step["name"] == "Push release tag" }
     expect(tag["if"]).to eq("steps.plan.outputs.tag_action == 'create'")
     expect(steps.index(tag)).to be < steps.index { |step| step["uses"]&.start_with?("rubygems/") }
+  end
+end
+
+RSpec.describe "release.yml RubyGems credentials between pushes" do
+  let(:steps) { Workflows.jobs("release.yml").fetch("release").fetch("steps") }
+
+  it "clears rspec-lean's RubyGems key after its push, before minitest-lean's credentials" do
+    index = ->(gem) { steps.index { |step| step["run"] == %(bash scripts/push-gem.sh #{gem} "$VERSION") } }
+    clear = steps.index { |step| step["name"] == "Clear rspec-lean's RubyGems key" }
+    expect(clear).to eq(index.call("rspec-lean") + 1)
+    expect(clear).to eq(index.call("minitest-lean") - 2)
+    expect(steps[clear]["if"]).to eq("steps.plan.outputs.publish_rspec_lean == 'true'")
+    run = steps[clear]["run"]
+    expect(run).to include('rm -f "$HOME/.gem/credentials"', 'echo "$name=" >> "$GITHUB_ENV"')
+    expect(run).to include("for name in RUBYGEMS_API_KEY BUNDLE_GEM__PUSH_KEY GEM_HOST_API_KEY; do")
+  end
+
+  it "removes the credentials file and empties the key variables without printing the key" do
+    run = steps.find { |step| step["name"] == "Clear rspec-lean's RubyGems key" }.fetch("run")
+    Dir.mktmpdir do |home|
+      FileUtils.mkdir_p(File.join(home, ".gem"))
+      File.write(File.join(home, ".gem/credentials"), "---\n:rubygems_api_key: secret-key\n")
+      env_file = File.join(home, "github_env")
+      env = { "HOME" => home, "GITHUB_ENV" => env_file, "GEM_HOST_API_KEY" => "secret-key" }
+      output, status = Open3.capture2e(env, "bash", "-c", run)
+      expect(status).to be_success
+      expect(output).not_to include("secret-key")
+      expect(File).not_to exist(File.join(home, ".gem/credentials"))
+      expect(File.read(env_file)).to eq("RUBYGEMS_API_KEY=\nBUNDLE_GEM__PUSH_KEY=\nGEM_HOST_API_KEY=\n")
+    end
   end
 end
 
