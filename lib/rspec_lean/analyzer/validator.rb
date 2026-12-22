@@ -119,8 +119,13 @@ module RSpecLean
         name, types, target = super
         unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
         unsupported(call) if target && !matches_target?(target)
-        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
+        unsupported(call) unless types.values.all? { |type| integer_type?(type) }
         [name, types, target]
+      end
+
+      # Integer, or [Integer] for an Array of Integers.
+      def integer_type?(type)
+        resolve_path(type.is_a?(Array) ? type.first : type).equal?(Integer)
       end
     end
 

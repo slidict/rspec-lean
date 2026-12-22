@@ -21,6 +21,14 @@ three parameters. For longer signatures it tries the three uniform
 assignments and up to 24 mixed assignments that vary values at every
 parameter position. The mixed search covers only some combinations.
 
+Arrays of Integers are `List Int`. A goal over an array adds `simp` and
+`induction` on each array parameter to the tactics above, and the source
+defines Ruby's `fetch` when the theorem uses it. Each alternative must close
+the goal, so a false claim still fails inside its generated proof. Guard
+witnesses for an array parameter come from three arrays (empty, one element,
+three elements with a zero), paired with 0, 1 and −1 the same way. See
+[Arrays of Integers](design/collections.md).
+
 The runner receives the IR theorem and builds its Lean source through this
 strategy. It does not use the statements over `RSpecLean.Ruby` that
 `RSpecLean::Generator::TheoremGenerator` produces; the verifier generates them
@@ -31,7 +39,8 @@ Other witnesses and nonlinear arithmetic may leave valid claims unproved.
 Only `proved` passes. Every claim and guard proof needs a successful Lean run
 and an axiom report limited to `propext`, `Classical.choice` and `Quot.sound`.
 Forbidden constructs, warnings about admitted proofs or failed audits give
-`forbidden`. Unsupported parameter or return types give `unsupported` before Lean starts.
+`forbidden`. Unsupported parameter or return types (anything but Integer, Boolean and
+Integer arrays) give `unsupported` before Lean starts.
 Errors located inside a generated proof, from its `by` to its axiom report,
 give `not_proved` unless Ruby independently finds
 a false unguarded literal comparison with no parameters (`counterexample`,

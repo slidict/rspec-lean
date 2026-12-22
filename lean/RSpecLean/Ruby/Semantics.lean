@@ -48,4 +48,41 @@ theorem distance_comm (a b : Int) : abs (sub a b) = abs (sub b a) := by
 theorem distance_nonneg (a b : Int) : ge (abs (sub a b)) 0 = true :=
   decide_eq_true (abs_nonneg _)
 
+/-! Arrays of Integers: Ruby `Array` operations whose result is defined for every input.
+Iterations take the block as a function and never mutate the receiver. -/
+
+abbrev arrayLength (xs : List Int) : Int := xs.length
+abbrev arraySum (xs : List Int) : Int := xs.sum
+abbrev arrayEmpty (xs : List Int) : Bool := xs.isEmpty
+abbrev arrayReverse (xs : List Int) : List Int := xs.reverse
+abbrev arrayConcat (xs ys : List Int) : List Int := xs ++ ys
+abbrev arrayEqual (xs ys : List Int) : Bool := decide (xs = ys)
+abbrev arrayUnequal (xs ys : List Int) : Bool := decide (xs ≠ ys)
+abbrev arrayInclude (xs : List Int) (x : Int) : Bool := decide (x ∈ xs)
+
+/-- `Array#fetch(index, default)`: a negative index counts from the end, and an
+index outside the array gives the default. -/
+def arrayFetch (xs : List Int) (index default : Int) : Int :=
+  let position := if index < 0 then index + xs.length else index
+  if position < 0 then default else xs.getD position.toNat default
+
+abbrev arrayMap (xs : List Int) (f : Int → Int) : List Int := xs.map f
+abbrev arraySelect (xs : List Int) (p : Int → Bool) : List Int := xs.filter p
+abbrev arrayReject (xs : List Int) (p : Int → Bool) : List Int := xs.filter (fun x => !p x)
+abbrev arrayCount (xs : List Int) (p : Int → Bool) : Int := xs.countP p
+abbrev arrayAny (xs : List Int) (p : Int → Bool) : Bool := xs.any p
+abbrev arrayAll (xs : List Int) (p : Int → Bool) : Bool := xs.all p
+
+theorem arrayFetch_empty (index default : Int) : arrayFetch [] index default = default := by
+  unfold arrayFetch
+  split <;> simp
+
+theorem arrayFetch_of_ge_length (xs : List Int) {index : Int} (default : Int)
+    (h : (xs.length : Int) ≤ index) : arrayFetch xs index default = default := by
+  unfold arrayFetch
+  have : ¬ index < 0 := by omega
+  have not_before : ¬ index < 0 := this
+  simp only [not_before, ite_false]
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show xs.length ≤ index.toNat by omega)]
+
 end RSpecLean.Ruby

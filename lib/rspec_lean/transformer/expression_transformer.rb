@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "array_expressions"
+
 module RSpecLean
   module Transformer
     # Attach the innermost source position to IR validation errors.
@@ -59,12 +61,16 @@ module RSpecLean
     class ExpressionTransformer
       include Located
       include Receivers
+      include ArrayExpressions
+
+      BINARY = (IR::ARITHMETIC + IR::COMPARISONS).freeze
 
       def initialize(path, scope, target: nil, spec: nil)
         @path = path
         @scope = scope
         @target = target
         @spec = spec
+        @block_depth = 0
       end
 
       def transform(node)
@@ -80,6 +86,11 @@ module RSpecLean
       end
 
       protected
+
+      def single(body, node)
+        reject_node(node) unless body.is_a?(Prism::StatementsNode) && body.body.one?
+        transform(body.body.first)
+      end
 
       def bind_sequence(bindings, result)
         return transform(result) if bindings.empty?
@@ -100,18 +111,14 @@ module RSpecLean
         when Prism::ParenthesesNode then single(node.body, node)
         when Prism::IfNode then conditional(node)
         when Prism::AndNode, Prism::OrNode then logical(node)
-        when Prism::CallNode then operation(node)
+        when Prism::CallNode, Prism::ArrayNode then compound(node)
         else reject_node(node)
         end
       end
 
-      def single(body, node)
-        reject_node(node) unless body.is_a?(Prism::StatementsNode) && body.body.one?
-        transform(body.body.first)
-      end
-
+      # A local of an enclosing block is one scope further out for each level.
       def variable(node)
-        reject_node(node) unless node.depth.zero?
+        reject_node(node) if node.depth > @block_depth
         type = @scope.fetch(node.name) { raise SpecificationError, "unbound variable #{node.name}" }
         return type if type.is_a?(IR::Expression)
 
@@ -130,7 +137,13 @@ module RSpecLean
         IR::Conditional.new(transform(node.predicate), single(node.statements, node), alternative, location(node))
       end
 
+      def compound(node)
+        node.is_a?(Prism::ArrayNode) ? array(node) : operation(node)
+      end
+
       def operation(node)
+        return iteration(node) if node.block
+
         reject_node(node) unless node.receiver && plain_call?(node)
         args = node.arguments&.arguments || []
         return target_call(node, args) if target_receiver?(node)
@@ -139,15 +152,12 @@ module RSpecLean
       end
 
       def primitive(node, args)
-        op = node.name
+        op = ALIASES.fetch(node.name, node.name)
         left = transform(node.receiver)
-        if args.empty? && IR::UNARY.key?(op)
-          IR::Unary.new(op, left, location(node))
-        elsif args.one? && (IR::ARITHMETIC + IR::COMPARISONS).include?(op)
-          IR::Binary.new(op, left, transform(args.first), location(node))
-        else
-          reject_node(node)
-        end
+        return IR::Unary.new(op, left, location(node)) if args.empty? && IR::UNARY.key?(op)
+        return IR::Binary.new(op, left, transform(args.first), location(node)) if args.one? && BINARY.include?(op)
+
+        array_send(node, op, left, args)
       end
 
       def target_call(node, args)

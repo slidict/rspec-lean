@@ -13,6 +13,11 @@ prover proves: the prover translates the IR itself (see [Integer proofs](prover.
 | `!`, `&&`, `\|\|` | `logicalNot`, `logicalAnd`, `logicalOr` use Booleans only. The latter two delay the right operand until needed. |
 | `if` and ternary | `choose` evaluates only the selected branch. Both branches have the same type. Nest choices for `elsif`. |
 | Straight-line local assignment and use | `binding` evaluates the value and passes it to the remaining expression. A new binding can shadow an earlier one. |
+| `[Integer]` values | `List Int`. `length`, `sum`, `empty?`, `reverse`, `+`, `==`, `!=` map to `arrayLength`, `arraySum`, `arrayEmpty`, `arrayReverse`, `arrayConcat`, `arrayEqual`, `arrayUnequal`. |
+| `include?`, `fetch(i, d)` | `arrayInclude`, `arrayFetch`. A negative index counts from the end and an index outside the array gives the default. |
+| `map`, `select`, `reject`, `count`, `any?`, `all?` with a block | `arrayMap`, `arraySelect`, `arrayReject`, `arrayCount`, `arrayAny`, `arrayAll`. The block is a function of its one parameter. |
+
+[Arrays of Integers](design/collections.md) gives the full table and what is not covered.
 
 Only straight-line assignments map to `binding`. In Ruby a branch can
 update a local that is read later. The front end must either reject the

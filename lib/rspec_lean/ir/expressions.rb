@@ -45,11 +45,17 @@ module RSpecLean
       end
     end
 
-    UNARY = { :-@ => INTEGER, abs: INTEGER, :! => BOOLEAN }.freeze
+    # The type each unary operator returns. The array operators take an Array.
+    UNARY = {
+      :-@ => INTEGER, abs: INTEGER, :! => BOOLEAN,
+      length: INTEGER, sum: INTEGER, empty?: BOOLEAN, reverse: INTEGER_ARRAY
+    }.freeze
+    ARRAY_UNARY = %i[length sum empty? reverse].freeze
     ARITHMETIC = %i[+ - *].freeze
     COMPARISONS = %i[== != < <= > >=].freeze
     LOGICAL = %i[&& ||].freeze
-
+    # Operators defined on Integers and on Integer arrays: `+` concatenates arrays.
+    OVERLOADED = %i[+ == !=].freeze
     Unary = Data.define(:operator, :argument, :location) do
       include Expression
 
@@ -57,20 +63,34 @@ module RSpecLean
 
       def validate
         check(UNARY.key?(operator), "unsupported unary operator")
-        operand(argument, type)
+        operand(argument, ARRAY_UNARY.include?(operator) ? INTEGER_ARRAY : type)
       end
     end
 
     Binary = Data.define(:operator, :left, :right, :location) do
       include Expression
 
-      def type = ARITHMETIC.include?(operator) ? INTEGER : BOOLEAN
+      def type
+        return left.type if operator == :+
+
+        ARITHMETIC.include?(operator) ? INTEGER : BOOLEAN
+      end
 
       def validate
         check((ARITHMETIC + COMPARISONS + LOGICAL).include?(operator), "unsupported binary operator")
-        expected = LOGICAL.include?(operator) ? BOOLEAN : INTEGER
+        operand(left)
+        expected = operand_type
         operand(left, expected)
         operand(right, expected)
+      end
+
+      private
+
+      def operand_type
+        return BOOLEAN if LOGICAL.include?(operator)
+        return left.type if OVERLOADED.include?(operator) && [INTEGER, INTEGER_ARRAY].include?(left.type)
+
+        INTEGER
       end
     end
 
@@ -128,3 +148,5 @@ module RSpecLean
     end
   end
 end
+
+require_relative "arrays"

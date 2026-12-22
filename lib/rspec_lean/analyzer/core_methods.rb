@@ -7,16 +7,25 @@ module RSpecLean
       INTEGER = %i[+ - * -@ abs < <= > >= == <=>].freeze
       COMMON = %i[! != ==].freeze
       COMPARABLE = %i[< <= > >= ==].freeze
+      ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==].freeze
 
       module_function
 
       def intact?
-        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=]) &&
-          builtins?(Comparable, Comparable, COMPARABLE) &&
+        integer_intact? && array_intact? && builtins?(Comparable, Comparable, COMPARABLE) &&
           [BasicObject, Object, TrueClass, FalseClass].all? { |type| builtins?(type, BasicObject, COMMON) } &&
           kernel_intact?
       rescue NameError
         false
+      end
+
+      def integer_intact?
+        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=])
+      end
+
+      # Array methods keep their own definitions, and `!=` stays BasicObject's.
+      def array_intact?
+        builtins?(Array, Array, ARRAY) && builtins?(Array, BasicObject, %i[! !=])
       end
 
       def kernel_intact?

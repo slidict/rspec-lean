@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../ir/theorem"
+require_relative "list_support"
+require_relative "proof_spans"
 
 module RSpecLean
   module Prover
@@ -8,6 +10,14 @@ module RSpecLean
     # the parameter positions so that later parameters also get mixed values.
     module GuardWitnesses
       VALUES = [0, 1, -1].freeze
+      # An Array parameter takes the array that stands for each of the three values:
+      # empty, one element, and three elements with a zero and a repeated sign.
+      ARRAYS = { 0 => "([] : List Int)", 1 => "([1] : List Int)", -1 => "([-1, 0, 1] : List Int)" }.freeze
+
+      # The Lean literal that stands for `value` as a parameter of `type`.
+      def self.literal(type, value)
+        type == IR::INTEGER_ARRAY ? ARRAYS.fetch(value) : value.to_s
+      end
 
       def self.assignments(count)
         return VALUES.repeated_permutation(count) if count <= VALUES.size
@@ -28,7 +38,10 @@ module RSpecLean
 
     # Encode names because IR symbols may contain arbitrary Ruby punctuation.
     class Strategy
-      TYPES = { integer: "Int", boolean: "Prop" }.freeze
+      include ListSupport
+      extend ProofSpans
+
+      TYPES = { integer: "Int", boolean: "Prop", integer_array: "List Int" }.freeze
       OPS = IR::ARITHMETIC.to_h { |op| [op, op.to_s] }.merge(
         :== => "=", :!= => "≠", :< => "<", :<= => "≤", :> => ">", :>= => "≥", :"&&" => "∧", :"||" => "∨"
       ).freeze
@@ -41,31 +54,16 @@ module RSpecLean
         target = @theorem.target
         return unless supported?(target)
 
+        definition = "noncomputable def subject #{parameters(target)} : #{TYPES.fetch(target.body.type)} := " \
+                     "#{emit(target.body)}"
+        proofs = @theorem.obligations.each_with_index.map { |item, i| proof(item, i) }.join("\n")
         <<~LEAN
           open scoped Classical
-          noncomputable def subject #{parameters(target)} : #{TYPES.fetch(target.body.type)} := #{emit(target.body)}
-          #{@theorem.obligations.each_with_index.map { |item, i| proof(item, i) }.join("\n")}
+          #{QUIET if lists?}
+          #{FETCH if fetch?}
+          #{definition}
+          #{proofs}
         LEAN
-      end
-
-      # Where each generated proof sits in the source: its `by` as [line, column]
-      # in Lean's numbering (1-based lines, 0-based columns) and the last line
-      # before its axiom report. Only errors inside these spans are failed proofs.
-      def self.proof_spans(source)
-        lines = source.lines
-        lines.each_with_index.filter_map do |line, index|
-          column = line.index(/:= by\s*$/) or next
-          report = ((index + 1)...lines.size).find { |i| lines[i].start_with?("#print axioms ") } || lines.size
-          [[index + 1, column + 3], report]
-        end
-      end
-
-      # Whether every [line, column] position lies inside a generated proof.
-      def self.within_proofs?(source, positions)
-        spans = proof_spans(source)
-        positions.all? do |line, column|
-          spans.any? { |(first, start), last| ([line, column] <=> [first, start]) >= 0 && line <= last }
-        end
       end
 
       private
@@ -101,6 +99,8 @@ module RSpecLean
       end
 
       def tactics(statement)
+        return list_tactics if lists?
+
         steps = []
         steps << "(try simp only [subject])" if statement.include?("subject")
         steps << "(repeat' split)" if statement.include?("if ") || emit(@theorem.target.body).include?("if ")
@@ -120,7 +120,11 @@ module RSpecLean
       end
 
       def witness_tactics(count)
-        candidates = GuardWitnesses.assignments(count).map { |tuple| "| refine ⟨#{tuple.join(', ')}, ?_⟩; decide" }
+        types = @theorem.parameters.map(&:type)
+        candidates = GuardWitnesses.assignments(count).map do |tuple|
+          literals = tuple.zip(types).map { |value, type| GuardWitnesses.literal(type, value) }
+          "| refine ⟨#{literals.join(', ')}, ?_⟩; decide"
+        end
         (["first"] + candidates).join("\n  ")
       end
 
@@ -128,14 +132,20 @@ module RSpecLean
         case expr
         when IR::Literal then "(#{expr.value} : Int)"
         when IR::Variable then name(expr.name)
-        when IR::Binary then "(#{emit(expr.left)} #{OPS.fetch(expr.operator)} #{emit(expr.right)})"
+        when IR::Binary then binary(expr)
         when IR::Unary then unary(expr)
         else composite(expr)
         end
       end
 
+      def binary(expr)
+        operator = expr.operator == :+ && expr.type == IR::INTEGER_ARRAY ? "++" : OPS.fetch(expr.operator)
+        "(#{emit(expr.left)} #{operator} #{emit(expr.right)})"
+      end
+
       def composite(expr)
         case expr
+        when IR::ArrayLiteral, IR::Send, IR::Iteration then emit_list(expr)
         when IR::Call then "(subject #{expr.arguments.map { |arg| emit(arg) }.join(' ')})"
         when IR::Let then "(let #{name(expr.name)} := #{emit(expr.value)}; #{emit(expr.body)})"
         when IR::Conditional then branch(expr)
@@ -146,6 +156,7 @@ module RSpecLean
       def unary(expr)
         arg = emit(expr.argument)
         return "((Int.natAbs #{arg}) : Int)" if expr.operator == :abs
+        return list_unary(expr.operator, arg) if IR::ARRAY_UNARY.include?(expr.operator)
 
         "(#{expr.operator == :! ? '¬' : '-'} #{arg})"
       end

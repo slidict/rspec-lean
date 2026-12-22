@@ -21,9 +21,10 @@ needs the same version of each, even if you load only one adapter: Ruby loads
 the shared engine once, from whichever gem comes first on the load path, and an
 adapter whose version differs raises `RSpecLean::Error` when it loads.
 
-**Status: early development.** The engine proves integer methods in a small
-Ruby subset (see [Public API design](docs/design/api.md)), and the API may
-still change.
+**Status: early development.** The engine proves methods on Integers and
+arrays of Integers in a small Ruby subset (see [Public API design](docs/design/api.md)
+and [Arrays of Integers](docs/design/collections.md)), and the API may still
+change.
 
 See [Calculator examples](examples/README.md) for example tests and proofs of the same Ruby class side by side.
 

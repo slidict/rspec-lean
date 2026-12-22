@@ -23,3 +23,30 @@ example (a b : Int) : equal (abs (sub a b)) (abs (sub b a)) = true :=
 theorem RubyTests.calculator_distance (a b : Int) :
     choose (ge a b) (fun _ => sub a b) (fun _ => sub b a) = abs (sub a b) :=
   distance_eq_abs a b
+
+-- Arrays of Integers: empty, boundary and duplicate cases checked against Ruby.
+#guard arrayLength [] == 0
+#guard arraySum [] == 0
+#guard arrayEmpty [] && !arrayEmpty [0]
+#guard arrayFetch [] 0 7 == 7
+#guard arrayFetch [1, 2, 3] 0 9 == 1
+#guard arrayFetch [1, 2, 3] 2 9 == 3
+#guard arrayFetch [1, 2, 3] 3 9 == 9
+#guard arrayFetch [1, 2, 3] (-1) 9 == 3
+#guard arrayFetch [1, 2, 3] (-3) 9 == 1
+#guard arrayFetch [1, 2, 3] (-4) 9 == 9
+#guard arrayReverse [1, 2, 2, 3] == [3, 2, 2, 1]
+#guard arrayConcat [1] [] == [1] && arrayConcat [] [] == []
+#guard arrayInclude [] 0 == false && arrayInclude [0, 0] 0 == true
+#guard arrayMap [1, 1, 2] (fun x => x * 2) == [2, 2, 4]
+#guard arraySelect [3, -1, 3, 0] (fun x => gt x 0) == [3, 3]
+#guard arrayReject [3, -1, 3, 0] (fun x => gt x 0) == [-1, 0]
+#guard arrayCount [3, -1, 3, 0] (fun x => gt x 0) == 2
+#guard arrayAny [] (fun x => gt x 0) == false
+#guard arrayAll [] (fun x => gt x 0) == true
+#guard arrayEqual [1, 2] [2, 1] == false && arrayUnequal [] [] == false
+
+example (xs : List Int) : arrayLength (arrayReverse xs) = arrayLength xs := by
+  simp only [arrayLength, arrayReverse, List.length_reverse]
+example (index default : Int) :
+    arrayFetch [] index default = default := arrayFetch_empty index default
