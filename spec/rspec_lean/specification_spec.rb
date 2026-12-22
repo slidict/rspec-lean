@@ -46,4 +46,17 @@ RSpec.describe RSpecLean::Specification, "method kinds" do
     expect(singleton.label).to eq("Calculator.add")
     expect { spec.with(kind: :other) }.to raise_error(RSpecLean::SpecificationError, /method kind/)
   end
+
+  it "snapshots replacement parameters and location in with" do
+    parameters = { x: Integer }
+    file = +"other.rb"
+    location = [file, 12]
+    copy = spec.with(parameters:, location:)
+    parameters.clear
+    file.replace("mutated.rb")
+    location.clear
+    expect(copy.parameters).to eq(x: Integer).and be_frozen
+    expect(copy.location).to eq(["other.rb", 12]).and be_frozen
+    expect(copy.location.first).to be_frozen
+  end
 end

@@ -10,6 +10,11 @@ module RSpecLean
       super(**attributes, parameters: parameters.dup.freeze, location: [file.dup.freeze, line].freeze, kind:)
     end
 
+    # Some Ruby 3.2 versions skip initialization in Data#with.
+    def with(**changes)
+      self.class.new(**to_h, **changes)
+    end
+
     def singleton?
       kind == :singleton
     end
