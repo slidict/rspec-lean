@@ -4,9 +4,31 @@ require_relative "../ir/theorem"
 
 module RSpecLean
   module Generator
+    # Shared value encoding for standalone definitions and checked proofs.
+    module Values
+      TYPES = { integer: "Int", boolean: "Bool", string: "(List Nat)", nil: "(Option Unit)",
+                optional_integer: "(Option Int)", optional_boolean: "(Option Bool)",
+                optional_string: "(Option (List Nat))" }.freeze
+
+      def literal(value)
+        case value
+        when Integer then "(#{value} : Int)"
+        when String then "(#{value.codepoints.inspect} : List Nat)"
+        when nil then "(none : Option Unit)"
+        else value.to_s
+        end
+      end
+
+      def lift(node)
+        value = node.argument.type == IR::NIL_TYPE ? "none" : "some #{yield}"
+        "(#{value} : #{TYPES.fetch(node.type)})"
+      end
+    end
+
     # Local names are positional. A nested let extends only its body's scope.
     class ExpressionGenerator
-      TYPES = { integer: "Int", boolean: "Bool" }.freeze
+      include Values
+
       OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && ||].zip(
         %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr]
       ).to_h.freeze
@@ -47,7 +69,7 @@ module RSpecLean
 
       def render(node, names)
         case node
-        when IR::Literal then "(#{Integer(node.value)} : Int)"
+        when IR::Literal, IR::Lift then render_value(node, names)
         when IR::Variable then names.fetch(node.name)
         when IR::Call then application(node, names)
         when IR::Let then local(node, names)
@@ -57,11 +79,18 @@ module RSpecLean
         end
       end
 
+      def render_value(node, names)
+        return literal(node.value) if node.is_a?(IR::Literal)
+
+        lift(node) { render(node.argument, names) }
+      end
+
       def operation(node, names)
         op = OPERATORS.fetch(node.operator) { raise SpecificationError, "unsupported operator" }
         if node.is_a?(IR::Unary)
           "(RSpecLean.Ruby.#{op} #{render(node.argument, names)})"
         else
+          op = "concat" if node.type == IR::STRING
           right = render(node.right, names)
           right = "(fun _ => #{right})" if IR::LOGICAL.include?(node.operator)
           "(RSpecLean.Ruby.#{op} #{render(node.left, names)} #{right})"

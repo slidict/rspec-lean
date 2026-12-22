@@ -11,12 +11,22 @@ module RSpecLean
       module_function
 
       def intact?
-        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=]) &&
-          builtins?(Comparable, Comparable, COMPARABLE) &&
-          [BasicObject, Object, TrueClass, FalseClass].all? { |type| builtins?(type, BasicObject, COMMON) } &&
+        numeric_intact? && values_intact? &&
+          [BasicObject, Object, TrueClass, FalseClass, NilClass].all? { |type| builtins?(type, BasicObject, COMMON) } &&
           kernel_intact?
       rescue NameError
         false
+      end
+
+      def numeric_intact?
+        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=]) &&
+          builtins?(Comparable, Comparable, COMPARABLE)
+      end
+
+      def values_intact?
+        builtins?(String, String, %i[+ == to_s codepoints]) && builtins?(String, BasicObject, %i[! !=]) &&
+          builtins?(NilClass, NilClass, %i[nil?]) &&
+          [Integer, String, TrueClass, FalseClass].all? { |type| builtins?(type, Kernel, %i[nil?]) }
       end
 
       def kernel_intact?

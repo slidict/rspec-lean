@@ -119,8 +119,13 @@ module RSpecLean
         name, types, target = super
         unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
         unsupported(call) if target && !matches_target?(target)
-        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
+        unsupported(call) unless types.all? { |key, path| declared_type?(key, path) }
         [name, types, target]
+      end
+
+      def declared_type?(key, path)
+        type = resolve_path(path)
+        IR::INPUTS.key?(type) && type.equal?(@spec.parameters[key])
       end
     end
 
@@ -138,6 +143,7 @@ module RSpecLean
       def assertion(node, args)
         case node.name
         when :assert then expression(args.first)
+        when :assert_nil then nil_claim(args.first, node)
         when :assert_equal then equality(args.last, args.first, node)
         when :assert_operator then comparison(args[1].unescaped.to_sym, args.first, args.last, node)
         else reject_node(node)
@@ -147,16 +153,23 @@ module RSpecLean
       def expectation(node, matcher)
         reject_node(node) unless node.name == :to
         actual = node.receiver.arguments.arguments.first
+        return nil_claim(actual, node) if matcher.name == :be_nil
+
         expected = matcher.arguments.arguments.first
-        return equality(actual, expected, node) if matcher.name == :eq
+        return equality(actual, expected, node) if %i[eq be].include?(matcher.name)
 
         comparison(matcher.name, actual, expected, node)
       end
 
-      def equality(actual, expected, node)
-        return expression(actual) if expected.is_a?(Prism::TrueNode)
+      def nil_claim(actual, node)
+        IR::Binary.new(:==, expression(actual), IR::Literal.new(nil, location(node)), location(node))
+      end
 
-        comparison(:==, actual, expected, node)
+      def equality(actual, expected, node)
+        value = expression(actual)
+        return value if expected.is_a?(Prism::TrueNode) && value.type == IR::BOOLEAN
+
+        IR::Binary.new(:==, value, expression(expected), location(node))
       end
 
       def comparison(operator, left, right, node)

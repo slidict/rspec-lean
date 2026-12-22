@@ -55,10 +55,91 @@ module RSpecLean
       end
     end
 
+    # The remaining statements become the fall-through branch of a guarded return.
+    module Sequences
+      def sequence(body, parent)
+        reject_node(parent) unless body.is_a?(Prism::StatementsNode) && !body.body.empty?
+        bindings = body.body[0...-1]
+        result = body.body.last
+        nested = dup
+        nested.bind_sequence(bindings, result)
+      end
+
+      protected
+
+      def bind_sequence(bindings, result)
+        return tail(result) if bindings.empty?
+
+        assignment = bindings.first
+        return early_return(assignment) { bind_sequence(bindings.drop(1), result) } if branch?(assignment)
+
+        bind_local(assignment) { bind_sequence(bindings.drop(1), result) }
+      end
+
+      def bind_local(assignment)
+        reject_node(assignment) unless assignment.is_a?(Prism::LocalVariableWriteNode)
+        value = transform(assignment.value)
+        @scope = @scope.merge(assignment.name => value.type)
+        IR::Let.new(assignment.name, value, yield, location(assignment))
+      end
+
+      private
+
+      def else_branch(node)
+        return node.else_clause if node.respond_to?(:else_clause)
+
+        node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+      end
+
+      def branch?(node)
+        node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
+      end
+
+      def tail(node)
+        return returned(node) if node.is_a?(Prism::ReturnNode)
+        return transform(node) unless branch?(node)
+
+        other = else_branch(node)
+        return early_return(node) { IR::Literal.new(nil, location(node)) } unless other
+
+        tail_conditional(node, other)
+      end
+
+      def tail_conditional(node, other)
+        reject_node(node) unless node.is_a?(Prism::IfNode)
+        no = other.is_a?(Prism::IfNode) ? tail(other) : sequence(other.statements, other)
+        yes = sequence(node.statements, node)
+        IR::Conditional.new(transform(node.predicate), yes, no, location(node))
+      end
+
+      def early_return(node)
+        reject_node(node) if else_branch(node)
+        statement = return_statement(node)
+        condition = transform(node.predicate)
+        condition = IR::Unary.new(:!, condition, location(node)) if node.is_a?(Prism::UnlessNode)
+        IR::Conditional.new(condition, returned(statement), yield, location(node))
+      end
+
+      def return_statement(node)
+        statements = node.statements&.body
+        reject_node(node) unless statements&.one? && statements.first.is_a?(Prism::ReturnNode)
+        statements.first
+      end
+
+      def returned(node)
+        args = node.arguments&.arguments || []
+        return IR::Literal.new(nil, location(node)) if args.empty?
+
+        reject_node(node) unless args.one?
+        transform(args.first)
+      end
+    end
+
     # Only proof expressions have access to a target function.
     class ExpressionTransformer
       include Located
       include Receivers
+      include Sequences
 
       def initialize(path, scope, target: nil, spec: nil)
         @path = path
@@ -71,36 +152,39 @@ module RSpecLean
         located(node) { translate(node) }
       end
 
-      def sequence(body, parent)
-        reject_node(parent) unless body.is_a?(Prism::StatementsNode) && !body.body.empty?
-        bindings = body.body[0...-1]
-        result = body.body.last
-        nested = dup
-        nested.bind_sequence(bindings, result)
-      end
-
-      protected
-
-      def bind_sequence(bindings, result)
-        return transform(result) if bindings.empty?
-
-        assignment = bindings.first
-        reject_node(assignment) unless assignment.is_a?(Prism::LocalVariableWriteNode)
-        value = transform(assignment.value)
-        @scope = @scope.merge(assignment.name => value.type)
-        IR::Let.new(assignment.name, value, bind_sequence(bindings.drop(1), result), location(assignment))
-      end
-
       private
+
+      def interpolate(node)
+        parts = node.parts.map do |part|
+          value = case part
+                  when Prism::StringNode then transform(part)
+                  when Prism::EmbeddedStatementsNode then single(part.statements, part)
+                  else reject_node(part)
+                  end
+          reject_node(part) unless value.type == IR::STRING
+          value
+        end
+        parts.reduce { |left, right| IR::Binary.new(:+, left, right, location(node)) }
+      end
 
       def translate(node)
         case node
-        when Prism::IntegerNode then IR::Literal.new(node.value, location(node))
         when Prism::LocalVariableReadNode then variable(node)
         when Prism::ParenthesesNode then single(node.body, node)
         when Prism::IfNode then conditional(node)
         when Prism::AndNode, Prism::OrNode then logical(node)
         when Prism::CallNode then operation(node)
+        else literal(node)
+        end
+      end
+
+      def literal(node)
+        case node
+        when Prism::StringNode then IR::Literal.new(node.unescaped.dup, location(node))
+        when Prism::InterpolatedStringNode then interpolate(node)
+        when Prism::NilNode then IR::Literal.new(nil, location(node))
+        when Prism::TrueNode, Prism::FalseNode then IR::Literal.new(node.is_a?(Prism::TrueNode), location(node))
+        when Prism::IntegerNode then IR::Literal.new(node.value, location(node))
         else reject_node(node)
         end
       end
@@ -124,7 +208,7 @@ module RSpecLean
       end
 
       def conditional(node)
-        branch = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+        branch = else_branch(node)
         reject_node(node) unless branch
         alternative = branch.is_a?(Prism::IfNode) ? transform(branch) : single(branch.statements, branch)
         IR::Conditional.new(transform(node.predicate), single(node.statements, node), alternative, location(node))

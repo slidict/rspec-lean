@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../ir/theorem"
+require_relative "../generator/expression_generator"
 
 module RSpecLean
   module Prover
@@ -16,6 +16,28 @@ module RSpecLean
         (uniform + mixed_assignments(count)).uniq
       end
 
+      def self.strings(guard)
+        ([""] + string_literals(guard) + %w[a b]).uniq.take(3).map { |text| text.codepoints.inspect }
+      end
+
+      def self.string_literals(expr)
+        return [expr.value] if expr.is_a?(IR::Literal) && expr.type == IR::STRING
+        return [] unless expr.is_a?(IR::Expression)
+
+        expr.to_h.values.flat_map { |child| string_literals(child) }
+      end
+      private_class_method :string_literals
+
+      def self.values(tuple, parameters, strings)
+        tuple.zip(parameters).map do |number, param|
+          case param.type
+          when IR::BOOLEAN then number.zero? ? "false" : "true"
+          when IR::STRING then strings[number]
+          else number
+          end
+        end
+      end
+
       def self.mixed_assignments(count)
         [1, 3, 9, 27].flat_map do |stride|
           VALUES.permutation.map do |order|
@@ -26,11 +48,55 @@ module RSpecLean
       private_class_method :mixed_assignments
     end
 
+    # Translate typed terms into the standalone proof module.
+    module Terms
+      private
+
+      def emit(expr)
+        case expr
+        when IR::Literal then literal(expr.value)
+        when IR::Lift then lift(expr) { emit(expr.argument) }
+        when IR::Variable then name(expr.name)
+        when IR::Binary then binary(expr)
+        when IR::Unary then unary(expr)
+        else composite(expr)
+        end
+      end
+
+      def binary(expr)
+        op = expr.type == IR::STRING ? "++" : Strategy::OPS.fetch(expr.operator)
+        term = "(#{emit(expr.left)} #{op} #{emit(expr.right)})"
+        IR::COMPARISONS.include?(expr.operator) ? "(decide #{term})" : term
+      end
+
+      def composite(expr)
+        case expr
+        when IR::Call then "(subject #{expr.arguments.map { |arg| emit(arg) }.join(' ')})"
+        when IR::Let then "(let #{name(expr.name)} := #{emit(expr.value)}; #{emit(expr.body)})"
+        when IR::Conditional then branch(expr)
+        else raise ArgumentError, "unsupported expression"
+        end
+      end
+
+      def unary(expr)
+        arg = emit(expr.argument)
+        return "((Int.natAbs #{arg}) : Int)" if expr.operator == :abs
+
+        "(#{expr.operator == :! ? '!' : '-'} #{arg})"
+      end
+
+      def branch(expr)
+        "(if #{emit(expr.condition)} then #{emit(expr.consequent)} else #{emit(expr.alternative)})"
+      end
+    end
+
     # Encode names because IR symbols may contain arbitrary Ruby punctuation.
     class Strategy
-      TYPES = { integer: "Int", boolean: "Prop" }.freeze
+      include Generator::Values
+      include Terms
+
       OPS = IR::ARITHMETIC.to_h { |op| [op, op.to_s] }.merge(
-        :== => "=", :!= => "≠", :< => "<", :<= => "≤", :> => ">", :>= => "≥", :"&&" => "∧", :"||" => "∨"
+        :== => "=", :!= => "≠", :< => "<", :<= => "≤", :> => ">", :>= => "≥", :"&&" => "&&", :"||" => "||"
       ).freeze
 
       def initialize(theorem)
@@ -104,7 +170,8 @@ module RSpecLean
         steps = []
         steps << "(try simp only [subject])" if statement.include?("subject")
         steps << "(repeat' split)" if statement.include?("if ") || emit(@theorem.target.body).include?("if ")
-        steps << "(first | omega | decide)"
+        steps << "(try simp_all)"
+        steps << "(first | omega | decide | grind)"
         steps.join(" <;> ")
       end
 
@@ -114,44 +181,18 @@ module RSpecLean
         prefix = "∃ #{params}, " unless params.empty?
         <<~LEAN
           theorem reachable#{index} : #{prefix}#{bindings}#{emit(guard)} := by
-            #{params.empty? ? 'decide' : witness_tactics(@theorem.parameters.size)}
+            #{params.empty? ? 'decide' : witness_tactics(guard)}
           #print axioms reachable#{index}
         LEAN
       end
 
-      def witness_tactics(count)
-        candidates = GuardWitnesses.assignments(count).map { |tuple| "| refine ⟨#{tuple.join(', ')}, ?_⟩; decide" }
+      def witness_tactics(guard)
+        strings = GuardWitnesses.strings(guard)
+        candidates = GuardWitnesses.assignments(@theorem.parameters.size).map do |tuple|
+          values = GuardWitnesses.values(tuple, @theorem.parameters, strings)
+          "| refine ⟨#{values.join(', ')}, ?_⟩; decide"
+        end.uniq
         (["first"] + candidates).join("\n  ")
-      end
-
-      def emit(expr)
-        case expr
-        when IR::Literal then "(#{expr.value} : Int)"
-        when IR::Variable then name(expr.name)
-        when IR::Binary then "(#{emit(expr.left)} #{OPS.fetch(expr.operator)} #{emit(expr.right)})"
-        when IR::Unary then unary(expr)
-        else composite(expr)
-        end
-      end
-
-      def composite(expr)
-        case expr
-        when IR::Call then "(subject #{expr.arguments.map { |arg| emit(arg) }.join(' ')})"
-        when IR::Let then "(let #{name(expr.name)} := #{emit(expr.value)}; #{emit(expr.body)})"
-        when IR::Conditional then branch(expr)
-        else raise ArgumentError, "unsupported expression"
-        end
-      end
-
-      def unary(expr)
-        arg = emit(expr.argument)
-        return "((Int.natAbs #{arg}) : Int)" if expr.operator == :abs
-
-        "(#{expr.operator == :! ? '¬' : '-'} #{arg})"
-      end
-
-      def branch(expr)
-        "(if #{emit(expr.condition)} then #{emit(expr.consequent)} else #{emit(expr.alternative)})"
       end
     end
   end

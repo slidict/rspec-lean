@@ -38,3 +38,24 @@ RSpec.describe EarlyReturnDistance do
     expect(subject.distance(a, b)).to eq((a - b).abs)
   end
 end
+
+RSpec.describe Label do
+  prove :format, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+    result = subject.format(text, enabled)
+    if enabled
+      expect(result).to eq(text == "" ? "" : "★" + text) # rubocop:disable Style/StringConcatenation
+    else
+      expect(result).to be_nil
+    end
+  end
+
+  prove :visible, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+    expect(subject.visible(text, enabled)).to eq(enabled && text != "")
+    expect(subject.visible("", enabled)).to be(false)
+    expect(subject.visible(text, true)).to be(true) if text == "★"
+  end
+
+  prove :flag, enabled: RSpecLean::Boolean do |enabled|
+    expect(subject.flag(enabled)).to be(nil)
+  end
+end

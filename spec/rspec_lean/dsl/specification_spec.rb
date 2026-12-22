@@ -57,7 +57,7 @@ end
 
 RSpec.describe RSpecLean::Dsl::Specification, "type support" do
   it "accepts other classes but reports unsupported before delegating" do
-    spec = described_class.build(target: Calculator, method_name: :increment, parameters: { a: String },
+    spec = described_class.build(target: Calculator, method_name: :increment, parameters: { a: Float },
                                  body: ->(a) { a }, syntax: :rspec, location: [__FILE__, __LINE__])
     expect(RSpecLean.verify(spec).reason).to include("Integer")
   end

@@ -33,7 +33,7 @@ class TrappedDistance
   end
 end
 
-# The same trap written with an early return, which is outside the supported subset.
+# The same trap written with an early return.
 class EarlyReturnDistance
   def distance(a, b)
     return 0 if a == 1_000_000 && b == 0
@@ -42,3 +42,22 @@ class EarlyReturnDistance
   end
 end
 # rubocop:enable Naming/MethodParameterName
+
+class Label
+  def format(text, enabled)
+    return nil unless enabled
+    return "" if text == ""
+
+    "★#{text}"
+  end
+
+  def visible(text, enabled)
+    enabled && text != ""
+  end
+
+  def flag(enabled)
+    return false if enabled
+
+    nil
+  end
+end

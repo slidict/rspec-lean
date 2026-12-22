@@ -411,3 +411,15 @@ RSpec.describe RSpecLean::Analyzer::Validator do
     end
   end
 end
+
+RSpec.describe RSpecLean::Analyzer::Validator, "value boundaries" do
+  include ProofExamples
+
+  it "rejects implicit truthiness, invalid encoding, conversions and unsupported String operations" do
+    ['expect("").to eq("") if ""', "expect(!nil).to eq(true)", 'expect("a").to be("a")',
+     'expect("\xFF").to eq("")', %(expect("\#{num}").to eq("")), 'expect("a" + num).to eq("a")',
+     'expect("a".match?(/a/)).to be(true)', 'expect("a".present?).to be(true)'].each do |body|
+      expect { proof(:increment, body) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end

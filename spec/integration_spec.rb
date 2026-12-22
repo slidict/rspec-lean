@@ -25,7 +25,7 @@ RSpec.describe "Integration with rspec_lean only" do
       "IntegrationCalculator#distance" => "proved",
       "OffByOneCalculator#increment" => "unproved",
       "TrappedDistance#distance" => "unproved",
-      "EarlyReturnDistance#distance" => "unsupported"
+      "EarlyReturnDistance#distance" => "unproved"
     )
   end
 
@@ -56,13 +56,13 @@ RSpec.describe "Integration with RSpec only" do
       "IntegrationCalculator does not load Minitest" => "passed",
       "OffByOneCalculator proves #increment" => "failed",
       "TrappedDistance proves #distance" => "failed",
+      "Label proves #format" => "passed", "Label proves #visible" => "passed", "Label proves #flag" => "failed",
       "EarlyReturnDistance proves #distance" => "failed"
     )
+    expect(results["Label proves #flag"][2]).to include("Verification unproved")
     expect(results["OffByOneCalculator proves #increment"][2]).to include("Verification unproved")
-    line = File.readlines(File.join(IntegrationProcess::FIXTURES, "calculators.rb"))
-               .index { |text| text.include?("return 0 if") } + 1
     expect(results["EarlyReturnDistance proves #distance"][2])
-      .to include("Verification unsupported", "calculators.rb:#{line}:5")
+      .to include("Verification unproved")
   end
 
   it "fails proofs with a VerificationError when Lean is missing" do
@@ -70,7 +70,7 @@ RSpec.describe "Integration with RSpec only" do
     expect(results["IntegrationCalculator proves #distance"])
       .to match(["failed", "RSpecLean::VerificationError", /Lean is not available/])
     expect(results["IntegrationCalculator runs ordinary examples"].first).to eq("passed")
-    expect(results["EarlyReturnDistance proves #distance"][1]).to eq("RSpec::Expectations::ExpectationNotMetError")
+    expect(results["EarlyReturnDistance proves #distance"][1]).to eq("RSpecLean::VerificationError")
   end
 end
 
@@ -82,17 +82,18 @@ RSpec.describe "Integration with Minitest only" do
 
     results, output = IntegrationProcess.minitest
     expect(results).to eq(
+      "test_format" => ".", "test_visible" => ".", "test_flag" => ".",
       "test_distance" => ".", "test_ordinary" => ".", "test_rspec_not_loaded" => ".",
       "test_off_by_one" => "F", "test_trapped_distance" => "F", "test_early_return" => "F"
     )
     expect(output).to include("Verification unproved for OffByOneCalculator#increment",
-                              "Verification unsupported for EarlyReturnDistance#distance")
+                              "Verification unproved for EarlyReturnDistance#distance")
   end
 
   it "reports a missing Lean as an error, not a failure or a pass" do
     results, output = IntegrationProcess.minitest(env: missing_lean)
     expect(results.values_at("test_distance", "test_off_by_one", "test_trapped_distance")).to all(eq("E"))
-    expect(results.values_at("test_early_return", "test_ordinary")).to eq(%w[F .])
+    expect(results.values_at("test_early_return", "test_ordinary")).to eq(%w[E .])
     expect(output).to include("RSpecLean::VerificationError: Lean is not available")
   end
 end

@@ -1,37 +1,9 @@
 # frozen_string_literal: true
 
-require_relative "types"
+require_relative "values"
 
 module RSpecLean
   module IR
-    # Expressions expose their inferred type and can be checked in a lexical scope.
-    module Expression
-      include Node
-
-      def check_scope(scope, target)
-        to_h.each_value do |child|
-          child.check_scope(scope, target) if child.is_a?(Expression)
-        end
-      end
-
-      private
-
-      def operand(expr, expected = nil)
-        check(expr.is_a?(Expression), "expected an expression")
-        check(expr.type == expected, "expected #{expected}") if expected
-      end
-    end
-
-    Literal = Data.define(:value, :location) do
-      include Expression
-
-      def type = INTEGER
-
-      def validate
-        check(value.is_a?(Integer), "expected an integer literal")
-      end
-    end
-
     Variable = Data.define(:name, :type, :location) do
       include Expression
 
@@ -50,6 +22,8 @@ module RSpecLean
     COMPARISONS = %i[== != < <= > >=].freeze
     LOGICAL = %i[&& ||].freeze
 
+    BINARY = (ARITHMETIC + COMPARISONS + LOGICAL).freeze
+
     Unary = Data.define(:operator, :argument, :location) do
       include Expression
 
@@ -64,18 +38,38 @@ module RSpecLean
     Binary = Data.define(:operator, :left, :right, :location) do
       include Expression
 
-      def type = ARITHMETIC.include?(operator) ? INTEGER : BOOLEAN
+      def initialize(operator:, left:, right:, **kwargs)
+        left, right = IR.align(left, right) if %i[== !=].include?(operator)
+        super
+      end
+
+      def type = ARITHMETIC.include?(operator) ? left.type : BOOLEAN
 
       def validate
-        check((ARITHMETIC + COMPARISONS + LOGICAL).include?(operator), "unsupported binary operator")
-        expected = LOGICAL.include?(operator) ? BOOLEAN : INTEGER
-        operand(left, expected)
-        operand(right, expected)
+        check(BINARY.include?(operator), "unsupported binary operator")
+        operand(left)
+        operand(right, left.type)
+        return if value_operation?(left.type)
+
+        operand(left, LOGICAL.include?(operator) ? BOOLEAN : INTEGER)
+      end
+
+      private
+
+      def value_operation?(type)
+        return RESULTS.include?(type) if %i[== !=].include?(operator)
+
+        operator == :+ && type == STRING
       end
     end
 
     Conditional = Data.define(:condition, :consequent, :alternative, :location) do
       include Expression
+
+      def initialize(condition:, consequent:, alternative:, **kwargs)
+        consequent, alternative = IR.align(consequent, alternative)
+        super
+      end
 
       def type = consequent.type
 

@@ -110,7 +110,7 @@ RSpec.describe RSpecLean::Generator::TheoremGenerator do
   end
 
   it "rejects unsupported types even on unused parameters" do
-    extra = ir::Parameter.new(:extra, ir::Unsupported.new(String))
+    extra = ir::Parameter.new(:extra, ir::Unsupported.new(Float))
     function = target.with(parameters: params + [extra])
     expect { RSpecLean::Generator::FunctionGenerator.new.generate(function) }
       .to raise_error(RSpecLean::SpecificationError, /unsupported Lean type/)

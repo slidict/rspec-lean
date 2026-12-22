@@ -235,13 +235,13 @@ RSpec.describe RSpecLean::Prover::Runner, "failure outcomes" do
   include_context "distance"
 
   it "rejects unsupported theorem parameters before spawning" do
-    extra = ir::Parameter.new(name: :extra, type: ir.type_for(String))
+    extra = ir::Parameter.new(name: :extra, type: ir.type_for(Float))
     expect(Process).not_to receive(:spawn)
     expect(described_class.new.run(theorem.with(parameters: params + [extra])).outcome).to eq(:unsupported)
   end
 
   it "rejects unsupported function signatures" do
-    param = params.first.with(type: ir.type_for(String))
+    param = params.first.with(type: ir.type_for(Float))
     function = target.with(parameters: [param], body: a.with(type: param.type))
     simple = item.with(claim: binary(:==, a, a))
     expect(described_class.new.run(theorem.with(target: function, obligations: [simple])).outcome).to eq(:unsupported)

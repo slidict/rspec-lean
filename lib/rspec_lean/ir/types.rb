@@ -3,6 +3,9 @@
 require_relative "../errors"
 
 module RSpecLean
+  # Declaration marker for the union of true and false.
+  Boolean = Class.new
+
   # Immutable, typed representation shared by the front ends.
   module IR
     # Some Ruby 3.2 versions skip initialization in Data#with.
@@ -27,11 +30,17 @@ module RSpecLean
     INTEGER = :integer
     BOOLEAN = :boolean
 
+    STRING = :string
+    NIL_TYPE = :nil
+    INPUTS = { Integer => INTEGER, String => STRING, Boolean => BOOLEAN }.freeze
+    OPTIONAL = { INTEGER => :optional_integer, STRING => :optional_string, BOOLEAN => :optional_boolean }.freeze
+    RESULTS = [*INPUTS.values, NIL_TYPE, *OPTIONAL.values].freeze
+
     Unsupported = Data.define(:ruby_class) do
       include ValidatedCopy
 
       def initialize(ruby_class:)
-        unless ruby_class.is_a?(Class) && !ruby_class.equal?(Integer)
+        unless ruby_class.is_a?(Class) && !INPUTS.key?(ruby_class)
           raise SpecificationError, "expected an unsupported Ruby class"
         end
 
@@ -40,7 +49,7 @@ module RSpecLean
     end
 
     def self.type_for(klass)
-      klass.equal?(Integer) ? INTEGER : Unsupported.new(klass)
+      INPUTS.fetch(klass) { Unsupported.new(klass) }
     end
 
     # Copy collections before validation so callers retain ownership of their arrays.
@@ -82,7 +91,7 @@ module RSpecLean
       end
 
       def check_type(type)
-        check([INTEGER, BOOLEAN].include?(type) || type.is_a?(Unsupported), "invalid type")
+        check(RESULTS.include?(type) || type.is_a?(Unsupported), "invalid type")
       end
 
       def check_list(items, kind)
