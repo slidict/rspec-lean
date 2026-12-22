@@ -137,14 +137,19 @@ module RSpecLean
       end
 
       def parse(line, name, kind: :instance)
-        reject_dynamic_definition(line)
+        definition = unique_definition(line, name, kind)
+        reject_dynamic_definitions(definition)
+        definition
+      end
+
+      private
+
+      def unique_definition(line, name, kind)
         return unique_instance(line, name) if kind == :instance
         return unique_singleton(line, name) if kind == :singleton
 
         raise SpecificationError, "#{@path}:#{line}: unknown method kind #{kind.inspect}"
       end
-
-      private
 
       def unique_instance(line, name)
         unique(line, "instance def #{name}", skip: Prism::SingletonClassNode) do |node|
@@ -152,13 +157,21 @@ module RSpecLean
         end
       end
 
-      def reject_dynamic_definition(line)
-        nodes(nil).grep(Prism::CallNode).each do |call|
-          next unless DYNAMIC_DEFINERS.include?(call.name)
-          next unless call.location.start_line == line
-
-          unsupported(call)
+      # A dynamic definition anywhere in the enclosing class or module could replace the target,
+      # so reject it wherever it appears there. A top-level target has the whole file as its scope.
+      def reject_dynamic_definitions(definition)
+        nodes(nil, from: enclosing_body(definition)).grep(Prism::CallNode).each do |call|
+          unsupported(call) if DYNAMIC_DEFINERS.include?(call.name)
         end
+      end
+
+      def enclosing_body(definition)
+        offset = definition.location.start_offset
+        bodies = nodes(nil).select do |node|
+          (node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)) &&
+            node.location.start_offset <= offset && offset < node.location.end_offset
+        end
+        bodies.max_by { |node| node.location.start_offset } || @root
       end
 
       def matching_def?(node, line, name)
@@ -173,9 +186,9 @@ module RSpecLean
         raise SpecificationError, "#{@path}:#{line}: #{reason} #{label}"
       end
 
-      def nodes(skip)
+      def nodes(skip, from: @root)
         Enumerator.new do |output|
-          stack = [@root]
+          stack = [from]
           until stack.empty?
             node = stack.pop
             next if skip && node.is_a?(skip)

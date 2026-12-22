@@ -57,6 +57,29 @@ RSpec.describe RSpecLean::Parser::RubyParser, "singleton definitions" do
   end
 end
 
+RSpec.describe RSpecLean::Parser::RubyParser, "dynamic definitions" do
+  include_context "source strings"
+
+  # A definition on another line of the same class or module can replace the proved method.
+  [
+    ["class A\ndef m; 1; end\ndefine_method(:m) { 2 }\nend", :instance],
+    ["class A\ndef m; 1; end\nclass_eval('def m; 2; end')\nend", :instance],
+    ["class A\ndef self.m; 1; end\ndefine_singleton_method(:m) { 2 }\nend", :singleton],
+    ["class A\nclass << self; def m; 1; end; end\ninstance_eval('def m; 2; end')\nend", :singleton],
+    ["module M\nmodule_function def m; 1; end\nmodule_eval('def m; 2; end')\nend", :singleton]
+  ].each do |code, kind|
+    it "rejects a #{kind} target when its body is #{code.inspect}" do
+      expect { described_class.new(code, "test.rb").parse(2, :m, kind:) }
+        .to raise_error(RSpecLean::SpecificationError, /test.rb:3:1: unsupported/)
+    end
+  end
+
+  it "allows dynamic definitions that belong to another class" do
+    code = "class A\ndef m; 1; end\nend\nclass B\ndefine_method(:m) { 2 }\nend"
+    expect(described_class.new(code, "test.rb").parse(2, :m).name).to eq(:m)
+  end
+end
+
 RSpec.shared_context "proof strings" do
   include_context "source strings"
 

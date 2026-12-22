@@ -119,6 +119,17 @@ RSpec.describe RSpecLean::Dsl::Specification, "blocks, singletons and keywords" 
   end
 end
 
+RSpec.describe RSpecLean::Dsl::Specification, "method kind" do
+  it "is decided by the selector alone" do
+    fields = { target: KeywordTarget, parameters: { value: Integer }, body: ->(value) { value },
+               syntax: :rspec, location: [__FILE__, __LINE__] }
+    expect { described_class.build(**fields, method_name: ".double", kind: :singleton) }
+      .to raise_error(ArgumentError, /kind/)
+    expect { described_class.build(**fields, method_name: :double) }.to raise_error(RSpecLean::SpecificationError)
+    expect(described_class.build(**fields, method_name: ".double").kind).to eq(:singleton)
+  end
+end
+
 RSpec.describe RSpecLean::Dsl::Specification, "type support" do
   it "accepts other classes but reports unsupported before delegating" do
     spec = described_class.build(target: Calculator, method_name: :increment, parameters: { a: String },

@@ -6,37 +6,34 @@ module RSpecLean
     module Specification
       module_function
 
-      def build(target:, method_name:, parameters:, body:, **context)
-        name, kind = parse_selector(method_name, context.delete(:kind))
+      # Explicit keywords, so that an unknown one (such as kind:) is an error instead of being ignored.
+      def build(target:, method_name:, parameters:, body:, location:, syntax: nil) # rubocop:disable Metrics/ParameterLists
+        name, kind = parse_selector(method_name)
         validate_method(target, name, parameters.keys, kind)
         raise SpecificationError, "each parameter type must be a Class" unless parameters.values.all?(Class)
         raise SpecificationError, "a proof block is required" unless body.is_a?(Proc)
-        raise SpecificationError, "unknown proof syntax" unless %i[rspec minitest].include?(context[:syntax])
+        raise SpecificationError, "unknown proof syntax" unless %i[rspec minitest].include?(syntax)
 
         check_signature("block", body.parameters, parameters.keys, %i[req opt])
-        RSpecLean::Specification.new(target:, method_name: name, parameters:, body:, kind:, **context)
+        RSpecLean::Specification.new(target:, method_name: name, parameters:, body:, kind:, syntax:, location:)
       end
 
-      def parse_selector(selector, explicit_kind)
+      # The selector alone decides the method kind: :m is an instance method, ".m" a singleton method.
+      def parse_selector(selector)
         case selector
-        when Symbol then symbol_selector(selector, explicit_kind)
-        when String then string_selector(selector, explicit_kind)
+        when Symbol then symbol_selector(selector)
+        when String then string_selector(selector)
         else raise SpecificationError, "method name must be a Symbol or a '.method' String"
         end
       end
 
-      def symbol_selector(selector, explicit_kind)
-        kind = explicit_kind.nil? ? :instance : explicit_kind
-        raise SpecificationError, "unknown method kind" unless RSpecLean::Specification::KINDS.include?(kind)
+      def symbol_selector(selector)
         raise SpecificationError, "method name must not be empty" if selector.empty? || selector.start_with?(".")
 
-        [selector, kind]
+        [selector, :instance]
       end
 
-      def string_selector(selector, explicit_kind)
-        unless explicit_kind.nil? || explicit_kind == :singleton
-          raise SpecificationError, "singleton selector conflicts with method kind #{explicit_kind.inspect}"
-        end
+      def string_selector(selector)
         unless selector.start_with?(".") && selector.bytesize > 1 && !selector.match?(/\s/)
           raise SpecificationError, "method name must be a Symbol or a '.method' String"
         end
