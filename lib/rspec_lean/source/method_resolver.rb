@@ -8,26 +8,49 @@ module RSpecLean
         @reader = reader
       end
 
-      def resolve(target, name)
-        method = find_method(target, name)
-        raise SpecificationError, "#{name} belongs to #{method.owner}, not #{target}" unless method.owner == target
+      def resolve(target, name, kind: :instance)
+        owner = expected_owner(target, kind)
+        method = find_method(target, owner, name, kind)
+        verify_ownership(method, target, owner, name)
 
         path, line = source_position(method)
-
         document = @reader.read(path)
-        definition = Parser::RubyParser.new(document.text, document.path).parse(line, name)
+        definition = Parser::RubyParser.new(document.text, document.path).parse(line, name, kind:)
         verify_origin(method, definition.location)
         [path, line]
       end
 
       private
 
-      def find_method(target, name)
-        target.public_instance_method(name)
+      def expected_owner(target, kind)
+        case kind
+        when :instance
+          raise SpecificationError, "target must be a Class" unless target.is_a?(Class)
+
+          target
+        when :singleton
+          raise SpecificationError, "target must be a Class or Module" unless target.is_a?(Module)
+
+          Object.instance_method(:singleton_class).bind_call(target)
+        else
+          raise SpecificationError, "unknown method kind #{kind.inspect}"
+        end
+      end
+
+      def find_method(target, owner, name, kind)
+        Module.instance_method(:public_instance_method).bind_call(owner, name)
       rescue NameError => e
         raise unless e.instance_of?(NameError)
 
-        raise SpecificationError, "Unknown public instance method #{target}##{name}"
+        label = kind == :singleton ? "singleton method #{target}.#{name}" : "instance method #{target}##{name}"
+        raise SpecificationError, "Unknown public #{label}"
+      end
+
+      def verify_ownership(method, target, owner, name)
+        raise SpecificationError, "#{name} belongs to #{method.owner}, not #{target}" unless method.owner.equal?(owner)
+        return if method.original_name == name
+
+        raise SpecificationError, "#{name} is aliased from #{method.original_name}"
       end
 
       def source_position(method)

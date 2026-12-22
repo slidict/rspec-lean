@@ -27,6 +27,36 @@ RSpec.describe RSpecLean::Parser::RubyParser do
   end
 end
 
+RSpec.describe RSpecLean::Parser::RubyParser, "singleton definitions" do
+  include_context "source strings"
+
+  [
+    "class A; def self.m; 1; end; end", "class A; class << self; def m; 2; end; end; end",
+    "module M; module_function def m; 3; end; end", "module M; def m; 4; end; module_function :m; end",
+    "module M; module_function; def m; 5; end; end", "class A; def m; 1; end; def self.m; 2; end; end"
+  ].each do |code|
+    it "parses singleton definition in #{code}" do
+      expect(described_class.new(code, "test.rb").parse(1, :m, kind: :singleton).name).to eq(:m)
+    end
+  end
+
+  [
+    "class A; def m; 1; end; end", "module M; def m; 1; end; end",
+    "module M; module_function; private; def m; 1; end; end", "module M; module_function; public; def m; 1; end; end",
+    "class A; def A.m; 1; end; end", "class A; class << other; def m; 1; end; end; end",
+    "class A; class << self; def self.m; 1; end; end; end",
+    "class A; class << self; class << self; def m; 1; end; end; end",
+    "class A; class << self; class B; def m; 1; end; end; end; end",
+    "class A; define_singleton_method(:m) { 1 }; end",
+    "class A; def self.m; 1; end; instance_eval('def m; 2; end'); end"
+  ].each do |code|
+    it "rejects non-singleton or unsupported definition in #{code}" do
+      expect { described_class.new(code, "test.rb").parse(1, :m, kind: :singleton) }
+        .to raise_error(RSpecLean::SpecificationError, /test.rb:1/)
+    end
+  end
+end
+
 RSpec.shared_context "proof strings" do
   include_context "source strings"
 
@@ -156,6 +186,52 @@ RSpec.describe RSpecLean::Parser::SpecificationParser, "receiver identity" do
     it "rejects #{receiver} in Minitest" do
       code = "assert_proof(Integer, :m, a: Integer) { |a| assert(#{receiver}.m(a)) }"
       expect { parse(code) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "singleton receivers and keyword calls" do
+  include_context "proof strings"
+
+  before { stub_const("MathMod", Module.new) }
+
+  it "accepts singleton receivers and keyword call arguments in both syntaxes" do
+    rspec_kw = "prove('.shift', base: Integer, delta: Integer) { |base, delta| " \
+               "expect(described_class.shift(base, delta:)).to eq(base + delta) }"
+    minitest_kw = "assert_proof(MathMod, '.shift', base: Integer, delta: Integer) { |base, delta| " \
+                  "assert_equal(base + delta, MathMod.shift(base, delta: delta)) }"
+    [rspec_kw, minitest_kw].each do |code|
+      parsed = described_class.new(code, "proof.rb").parse(1, method_parameters: %i[base delta], kind: :singleton,
+                                                              keyword_parameters: [:delta])
+      expect(parsed.method_name).to eq(:shift)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Parser::SpecificationParser, "invalid singleton and keyword calls" do
+  include_context "proof strings"
+
+  before { stub_const("MathMod", Module.new) }
+
+  [["prove('.m', a: Integer) { |a| expect(subject.m(a)).to eq(a) }", [:a], :singleton, []],
+   ["prove('.m', a: Integer) { |a| expect(described_class.new.m(a)).to eq(a) }", [:a], :singleton, []],
+   ["prove(:m, a: Integer) { |a| expect(described_class.m(a)).to eq(a) }", [:a], :instance, []],
+   ["assert_proof(MathMod, '.m', a: Integer) { |a| assert_equal(a, described_class.m(a)) }", [:a], :singleton, []],
+   ["assert_proof(MathMod, '.m', a: Integer) { |a| assert_equal(a, MathMod.new.m(a)) }", [:a], :singleton, []],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s(a, b)).to eq(a) }", %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s({ a: a, b: b })).to eq(a) }",
+    %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s(a: a)).to eq(a) }", %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s(a: a, a: b)).to eq(a) }", %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s(a: a, b: b, c: 1)).to eq(a) }",
+    %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s(a: a, **b)).to eq(a) }", %i[a b], :instance, %i[a b]],
+   ["prove(:s, a: Integer, b: Integer) { |a, b| expect(subject.s('a' => a, 'b' => b)).to eq(a) }",
+    %i[a b], :instance, %i[a b]]].each do |code, method_parameters, kind, keyword_parameters|
+    it "rejects #{code}" do
+      expect do
+        described_class.new(code, "proof.rb").parse(1, method_parameters:, kind:, keyword_parameters:)
+      end.to raise_error(RSpecLean::SpecificationError)
     end
   end
 end

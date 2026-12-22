@@ -106,3 +106,36 @@ class MinitestLeanTest < Minitest::Test
     assert_same original, error.cause
   end
 end
+
+# Tests for singleton and keyword declarations through Minitest::Lean.
+class MinitestLeanSingletonTest < Minitest::Test
+  def setup
+    @previous_verifier = RSpecLean.configuration.verifier
+    @mod = Module.new do
+      module_function
+
+      def shift(base, delta:) = base + delta
+    end
+  end
+
+  def teardown
+    RSpecLean.configuration.verifier = @previous_verifier
+  end
+
+  def test_assert_proof_supports_singleton_and_keyword_methods
+    captured = nil
+    RSpecLean.configuration.verifier = ->(spec) { (captured = spec) && RSpecLean::Result.proved }
+    assert_proof(@mod, ".shift", base: Integer, delta: Integer) { |base, delta| raise (base + delta).to_s }
+
+    assert_equal [@mod, :shift, :singleton], [captured.target, captured.method_name, captured.kind]
+  end
+
+  def test_singleton_failure_formats_with_dot_label
+    RSpecLean.configuration.verifier = ->(_spec) { RSpecLean::Result.unproved }
+    error = assert_raises(Minitest::Assertion) do
+      assert_proof(@mod, ".shift", base: Integer, delta: Integer) { |base, delta| raise (base + delta).to_s }
+    end
+
+    assert_includes error.message, ".shift"
+  end
+end

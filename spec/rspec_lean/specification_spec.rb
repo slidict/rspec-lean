@@ -20,13 +20,30 @@ RSpec.describe RSpecLean::Specification do
     expect(spec.location).to be_frozen
   end
 
-  it "compares block identity, ordered parameters, syntax and call site" do
+  it "compares block identity, ordered parameters, syntax, kind and call site" do
     copy = described_class.new(**attributes)
     expect(copy).to eql(spec)
     expect(copy.hash).to eq(spec.hash)
     expect(spec.with(body: spec.body.dup)).not_to eq(spec)
     expect(spec.with(parameters: { b: Integer, a: Integer })).not_to eq(spec)
     expect(spec.with(syntax: :minitest)).not_to eq(spec)
+    expect(spec.with(kind: :singleton)).not_to eq(spec)
     expect(spec.with(location: [__FILE__, 1])).not_to eq(spec)
+  end
+end
+
+RSpec.describe RSpecLean::Specification, "method kinds" do
+  let(:spec) do
+    described_class.new(target: Calculator, method_name: :add, parameters: { a: Integer, b: Integer },
+                        body: proc { |a, b| a + b }, syntax: :rspec, location: [__FILE__, __LINE__])
+  end
+
+  it "formats labels for instance and singleton methods and rejects unknown kinds" do
+    singleton = spec.with(kind: :singleton)
+    expect(spec).to be_instance
+    expect(spec.label).to eq("Calculator#add")
+    expect(singleton).to be_singleton
+    expect(singleton.label).to eq("Calculator.add")
+    expect { spec.with(kind: :other) }.to raise_error(RSpecLean::SpecificationError, /method kind/)
   end
 end

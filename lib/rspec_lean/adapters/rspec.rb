@@ -27,7 +27,7 @@ module RSpecLean
             target: described_class, method_name:, parameters: types, body:, syntax: :rspec,
             location: [site.path, site.lineno]
           )
-          it("proves ##{method_name}", *metadata, caller: caller) do
+          it("proves #{spec.method_label}", *metadata, caller: caller) do
             RSpecLean::Outcome.evaluate(spec) { |message| raise RSpecLean::Adapters::RSpec.failure_class, message }
           end
         end

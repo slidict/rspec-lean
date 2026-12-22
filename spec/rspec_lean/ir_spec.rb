@@ -155,6 +155,25 @@ module RSpecLean
     end
   end
 
+  RSpec.describe IR::Function, "kinds and keyword parameters" do
+    include_context "calculator IR"
+
+    it "tracks parameter and function kinds and requires positional parameters before keyword parameters" do
+      kw = IR::Parameter.new(name: :b, type: IR::INTEGER, kind: :keyword)
+      pos = IR::Parameter.new(name: :a, type: IR::INTEGER, kind: :positional)
+      fn = described_class.new(name: :shift, parameters: [pos, kw], body: binary(:+, a, b), kind: :singleton)
+
+      expect(fn).to be_singleton
+      expect(fn).not_to eq(fn.with(kind: :instance))
+      expect(kw).to be_keyword
+      expect(kw).not_to eq(pos.with(name: :b))
+      expect { described_class.new(name: :bad, parameters: [kw, pos], body: binary(:+, a, b)) }
+        .to raise_error(SpecificationError, /precede/)
+      expect { IR::Parameter.new(name: :x, type: IR::INTEGER, kind: :other) }.to raise_error(SpecificationError)
+      expect { fn.with(kind: :other) }.to raise_error(SpecificationError)
+    end
+  end
+
   RSpec.describe IR::Theorem do
     include_context "calculator IR"
 

@@ -57,6 +57,30 @@ RSpec.describe RSpec::Lean, "prove adapter" do
   end
 end
 
+RSpec.describe RSpec::Lean, "singleton prove adapter" do
+  include_context "with isolated verifier"
+
+  it "registers singleton class and module proofs with .method descriptions" do
+    captured = nil
+    RSpecLean.configuration.verifier = lambda do |spec|
+      captured = spec
+      RSpecLean::Result.proved
+    end
+    mod = Module.new do
+      module_function
+
+      def double(value:) = value * 2
+    end
+    group = RSpecProofRunner.run(mod, ".double", value: Integer) do |value|
+      expect(described_class.double(value:)).to eq(value * 2)
+    end
+
+    expect(group.examples.first.description).to eq("proves .double")
+    expect([captured.target, captured.method_name, captured.kind]).to eq([mod, :double, :singleton])
+    expect(group.examples.first.execution_result.status).to eq(:passed)
+  end
+end
+
 RSpec.describe RSpec::Lean, "declaration and defaults" do
   it "rejects non-symbol metadata" do
     expect do

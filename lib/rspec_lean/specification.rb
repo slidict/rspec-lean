@@ -2,10 +2,28 @@
 
 module RSpecLean
   # A declaration retains the original block without evaluating it.
-  Specification = Data.define(:target, :method_name, :parameters, :body, :syntax, :location) do
-    def initialize(parameters:, location:, **attributes)
+  Specification = Data.define(:target, :method_name, :parameters, :body, :syntax, :location, :kind) do
+    def initialize(parameters:, location:, kind: :instance, **attributes)
+      raise SpecificationError, "unknown method kind" unless Specification::KINDS.include?(kind)
+
       file, line = location
-      super(**attributes, parameters: parameters.dup.freeze, location: [file.dup.freeze, line].freeze)
+      super(**attributes, parameters: parameters.dup.freeze, location: [file.dup.freeze, line].freeze, kind:)
+    end
+
+    def singleton?
+      kind == :singleton
+    end
+
+    def instance?
+      kind == :instance
+    end
+
+    def method_label
+      "#{singleton? ? '.' : '#'}#{method_name}"
+    end
+
+    def label
+      "#{target}#{method_label}"
     end
 
     def ==(other)
@@ -20,7 +38,8 @@ module RSpecLean
     protected
 
     def comparison_key
-      [target, method_name, parameters.to_a, syntax, location]
+      [target, method_name, kind, parameters.to_a, syntax, location]
     end
   end
+  Specification::KINDS = %i[instance singleton].freeze
 end
