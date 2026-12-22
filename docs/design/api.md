@@ -315,7 +315,7 @@ receivers are strictly separated so `#m` and `.m` cannot be confused.
 Verification creates no instance. Reject custom subjects, shared context
 imports, mocks, setup hooks, instance variables, dynamic dispatch, dynamic
 definitions (`define_method`, `define_singleton_method`, `class_eval`,
-`module_eval`, `instance_eval`), aliases, inherited or mixed-in methods
+`module_eval`, `instance_eval`) on the target `def` line, aliases, inherited or mixed-in methods
 (`extend` / `prepend`), and custom initialization logic on instance-method
 targets. Literal `let` names unrelated to the receiver are allowed.
 Verification verifies method ownership (`target` for instance methods,
