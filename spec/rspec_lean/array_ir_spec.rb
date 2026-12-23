@@ -205,8 +205,9 @@ RSpec.describe RSpecLean::Dsl::Specification, "array types" do
 end
 
 RSpec.describe RSpecLean::Analyzer::CoreMethods, "arrays" do
-  def intact_after(script)
+  def intact_after(script, before_loading: "")
     code = <<~RUBY
+      #{before_loading}
       $LOAD_PATH.unshift(#{File.expand_path('../../lib', __dir__).inspect})
       require "rspec_lean"
       #{script}
@@ -228,6 +229,11 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "arrays" do
       script = "class Array; def #{name}(*) = raise; end"
       expect(intact_after(script)).to eq("false").or(eq("refused")), name
     end
+  end
+
+  it "refuses an Array#all? that always answers true, replaced before or after loading" do
+    expect(intact_after("class Array; def all?(*) = true; end")).to eq("false")
+    expect(intact_after("", before_loading: "class Array; def all?(*) = true; end")).to eq("false")
   end
 
   it "refuses an aliased Array method" do

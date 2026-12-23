@@ -8,16 +8,27 @@ module RSpecLean
       COMMON = %i[! != ==].freeze
       COMPARABLE = %i[< <= > >= ==].freeze
       ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==].freeze
+      # The checks below iterate with this captured Array#all?, never the current
+      # one: a replaced Array#all? that always answers true would pass every check.
+      ALL = Array.instance_method(:all?)
 
       module_function
 
       def intact?
+        return false unless iteration_intact?
+
         integer_intact? && array_intact? && builtins?(Comparable, Comparable, COMPARABLE) &&
-          [BasicObject, Object, TrueClass, FalseClass].all? { |type| builtins?(type, BasicObject, COMMON) } &&
+          every?([BasicObject, Object, TrueClass, FalseClass]) { |type| builtins?(type, BasicObject, COMMON) } &&
           kernel_intact?
       rescue NameError
         false
       end
+
+      # ALL was captured when this file loaded, so it may predate a later patch but
+      # not an earlier one.
+      def iteration_intact? = ALL.owner.equal?(Array) && ALL.source_location.nil?
+
+      def every?(items, &) = ALL.bind_call(items, &)
 
       def integer_intact?
         builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=])
@@ -29,11 +40,11 @@ module RSpecLean
       end
 
       def kernel_intact?
-        COMMON.none? { |name| Kernel.method_defined?(name) || Kernel.private_method_defined?(name) }
+        every?(COMMON) { |name| !(Kernel.method_defined?(name) || Kernel.private_method_defined?(name)) }
       end
 
       def builtins?(type, owner, names)
-        names.all? do |name|
+        every?(names) do |name|
           method = Module.instance_method(:public_instance_method).bind_call(type, name)
           method.owner.equal?(owner) && method.original_name == name && native?(method)
         end
