@@ -125,7 +125,7 @@ module RSpecLean
 
       def declared_type?(key, path)
         type = resolve_path(path)
-        IR::INPUTS.key?(type) && type.equal?(@spec.parameters[key])
+        IR::INPUTS.key?(type) && BasicObject.instance_method(:equal?).bind_call(type, @spec.parameters[key])
       end
     end
 

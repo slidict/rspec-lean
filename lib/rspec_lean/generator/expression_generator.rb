@@ -10,12 +10,18 @@ module RSpecLean
                 optional_integer: "(Option Int)", optional_boolean: "(Option Bool)",
                 optional_string: "(Option (List Nat))" }.freeze
 
+      def self.codepoints(text)
+        "[#{text.codepoints.join(', ')}]"
+      end
+
       def literal(value)
         case value
         when Integer then "(#{value} : Int)"
-        when String then "(#{value.codepoints.inspect} : List Nat)"
-        when nil then "(none : Option Unit)"
-        else value.to_s
+        when String then "(#{Values.codepoints(value)} : List Nat)"
+        when NilClass then "(none : Option Unit)"
+        when TrueClass then "true"
+        when FalseClass then "false"
+        else raise SpecificationError, "unsupported literal"
         end
       end
 

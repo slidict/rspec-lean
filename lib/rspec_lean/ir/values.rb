@@ -26,11 +26,16 @@ module RSpecLean
     Literal = Data.define(:value, :location) do
       include Expression
 
+      def initialize(value:, location: nil)
+        # Own the bytes and discard any singleton methods on the caller's String.
+        super(value: value.is_a?(String) ? String.new(value) : value, location:)
+      end
+
       def type
         case value
         when Integer then INTEGER
-        when true, false then BOOLEAN
-        when nil then NIL_TYPE
+        when TrueClass, FalseClass then BOOLEAN
+        when NilClass then NIL_TYPE
         when String then STRING
         end
       end

@@ -106,18 +106,22 @@ module RSpecLean
       end
 
       def tail_conditional(node, other)
-        reject_node(node) unless node.is_a?(Prism::IfNode)
         no = other.is_a?(Prism::IfNode) ? tail(other) : sequence(other.statements, other)
         yes = sequence(node.statements, node)
-        IR::Conditional.new(transform(node.predicate), yes, no, location(node))
+        IR::Conditional.new(branch_condition(node), yes, no, location(node))
+      end
+
+      def branch_condition(node)
+        condition = transform(node.predicate)
+        return condition unless node.is_a?(Prism::UnlessNode)
+
+        IR::Unary.new(:!, condition, location(node))
       end
 
       def early_return(node)
         reject_node(node) if else_branch(node)
         statement = return_statement(node)
-        condition = transform(node.predicate)
-        condition = IR::Unary.new(:!, condition, location(node)) if node.is_a?(Prism::UnlessNode)
-        IR::Conditional.new(condition, returned(statement), yield, location(node))
+        IR::Conditional.new(branch_condition(node), returned(statement), yield, location(node))
       end
 
       def return_statement(node)
@@ -131,7 +135,10 @@ module RSpecLean
         return IR::Literal.new(nil, location(node)) if args.empty?
 
         reject_node(node) unless args.one?
-        transform(args.first)
+        argument = args.first
+        return IR::Literal.new(nil, location(node)) if argument.is_a?(Prism::ParenthesesNode) && !argument.body
+
+        transform(argument)
       end
     end
 
@@ -155,6 +162,9 @@ module RSpecLean
       private
 
       def interpolate(node)
+        # Even an interpolation without literal parts inherits the source
+        # encoding for ASCII-only values.
+        reject_node(node) unless node.location.slice.encoding == Encoding::UTF_8
         parts = node.parts.map do |part|
           value = case part
                   when Prism::StringNode then transform(part)
@@ -180,7 +190,7 @@ module RSpecLean
 
       def literal(node)
         case node
-        when Prism::StringNode then IR::Literal.new(node.unescaped.dup, location(node))
+        when Prism::StringNode then IR::Literal.new(node.unescaped, location(node))
         when Prism::InterpolatedStringNode then interpolate(node)
         when Prism::NilNode then IR::Literal.new(nil, location(node))
         when Prism::TrueNode, Prism::FalseNode then IR::Literal.new(node.is_a?(Prism::TrueNode), location(node))

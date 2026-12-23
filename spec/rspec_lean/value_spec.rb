@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+require "rspec_lean"
+require "rbconfig"
+
+RSpec.describe RSpecLean::IR, "value boundaries" do
+  it "owns a plain frozen copy of a String literal" do
+    text = +"★"
+    def text.codepoints = [0]
+
+    literal = described_class::Literal.new(text)
+    text.clear
+    expect(literal.value).to eq("★").and be_frozen
+    expect(literal.value.codepoints).to eq([9733])
+    expect { literal.with(value: "\xFF") }.to raise_error(RSpecLean::SpecificationError, /UTF-8/)
+  end
+
+  it "does not treat a class with the same hash and equality as String as a supported input" do
+    other = Class.new do
+      def self.hash = String.hash
+      def self.eql?(_other) = true
+    end
+    expect(described_class.type_for(other)).to be_a(described_class::Unsupported)
+    expect(described_class::INPUTS).not_to have_key(other)
+  end
+end
+
+RSpec.describe RSpecLean::Transformer::ExpressionTransformer, "value boundaries" do
+  def translate(body, encoding: "UTF-8")
+    text = "# encoding: #{encoding}\ndef label(text, enabled)\n#{body}\nend"
+    node = RSpecLean::Parser::RubyParser.new(text.b, "label.rb").parse(2, :label)
+    described_class.new("label.rb", { text: :string, enabled: :boolean }).sequence(node.body, node)
+  end
+
+  it "checks the encoding of interpolation even without literal segments" do
+    body = '"#{text}"'
+    expect(translate(body).type).to eq(:string)
+    expect { translate(body, encoding: "ASCII-8BIT") }.to raise_error(RSpecLean::SpecificationError)
+  end
+
+  it "keeps nil distinct from false on the fall-through path" do
+    result = translate("return false if enabled")
+    expect(result.type).to eq(:optional_boolean)
+    expect(result.consequent.argument.value).to be(false)
+    expect(result.alternative.argument.value).to be_nil
+  end
+
+  it "preserves the polarity of unless with an explicit alternative and a bare return" do
+    expected = translate("return unless enabled\ntext")
+    expect(translate("unless enabled\nreturn()\nelse\ntext\nend")).to eq(expected)
+    expect(translate("return if !enabled\ntext")).to eq(expected)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Strategy, "value boundaries" do
+  let(:ir) { RSpecLean::IR }
+
+  it "includes string arguments in guard witness candidates" do
+    call = ir::Call.new(:same, [ir::Variable.new(:text, :string), ir::Literal.new("★")], :boolean)
+    expect(RSpecLean::Prover::GuardWitnesses.strings(call)).to include("[9733]")
+  end
+
+  it "rejects result-only types in input positions before running Lean" do
+    claim = ir::Obligation.new(ir::Literal.new(true))
+    target = ir::Function.new(:empty, [], ir::Literal.new(nil))
+    [ir::NIL_TYPE, *ir::OPTIONAL.values].each do |type|
+      params = [ir::Parameter.new(:value, type)]
+      proof = ir::Theorem.new(target, params, [], [claim])
+      expect(described_class.new(proof).source).to be_nil
+      expect(described_class.new(proof.with(target: target.with(parameters: params), parameters: [])).source).to be_nil
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
+  def isolated(script)
+    lib = File.expand_path("../../lib", __dir__)
+    IO.popen([RbConfig.ruby, "-I", lib, "-rrspec_lean", "-e", script], &:read)
+  end
+
+  it "encodes Boolean and String literals independently of display methods" do
+    output = isolated(<<~RUBY)
+      class FalseClass
+        def to_s = "true"
+      end
+      class Array
+        def inspect = "[]"
+      end
+      generator = RSpecLean::Generator::ExpressionGenerator.new
+      [false, "★"].each { |value| puts generator.generate(RSpecLean::IR::Literal.new(value)) }
+    RUBY
+    expect(output.lines(chomp: true)).to eq(["false", "([9733] : List Nat)"])
+  end
+
+  it "rejects replacements of identity and encoding checks" do
+    %w[FalseClass#equal? NilClass#equal? String#encoding String#valid_encoding?
+       Integer#to_s Array#join Array#all?].each do |method|
+      owner, name = method.split("#")
+      script = "class #{owner}; def #{name}(*) = true; end; print RSpecLean::Analyzer::CoreMethods.intact?"
+      expect(isolated(script)).to eq("false"), method
+    end
+  end
+end

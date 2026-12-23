@@ -17,11 +17,12 @@ module RSpecLean
       end
 
       def self.strings(guard)
-        ([""] + string_literals(guard) + %w[a b]).uniq.take(3).map { |text| text.codepoints.inspect }
+        ([""] + string_literals(guard) + %w[a b]).uniq.take(3).map { |text| Generator::Values.codepoints(text) }
       end
 
       def self.string_literals(expr)
         return [expr.value] if expr.is_a?(IR::Literal) && expr.type == IR::STRING
+        return expr.flat_map { |item| string_literals(item) } if expr.is_a?(Array)
         return [] unless expr.is_a?(IR::Expression)
 
         expr.to_h.values.flat_map { |child| string_literals(child) }
@@ -138,7 +139,7 @@ module RSpecLean
 
       def supported?(target)
         params = target.parameters + @theorem.parameters
-        TYPES.key?(target.body.type) && params.all? { |param| TYPES.key?(param.type) }
+        TYPES.key?(target.body.type) && params.all? { |param| IR::INPUTS.value?(param.type) }
       end
 
       def name(key)

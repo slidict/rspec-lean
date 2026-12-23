@@ -22,7 +22,7 @@ then checks that the IR can be expressed as Lean statements
 (`RSpecLean::Generator::TheoremGenerator`); the generated text is discarded.
 `RSpecLean::Prover::Runner` receives the IR theorem and translates it itself
 through its strategy, so Lean proves the strategy's source, not the generated
-`RSpecLean.Ruby` statements (see [Integer proofs](../prover.md)). `config.lean` names the Lean executable
+`RSpecLean.Ruby` statements (see [Lean proofs](../prover.md)). `config.lean` names the Lean executable
 (default `lean` on PATH) and `config.timeout` limits each Lean run in seconds
 (default 10). Only the prover starts processes or writes temporary files.
 
@@ -224,9 +224,11 @@ assert_proof Tag, :label, text: String, enabled: RSpecLean::Boolean do |text, en
 end
 ```
 
-- `String` denotes plain, valid UTF-8 strings with standard dispatch. Literals,
-  `==`, `!=`, concatenation with `+` and interpolation of single String
-  expressions preserve Unicode code point sequences. Lean uses lists of natural
+- `String` denotes plain, valid UTF-8 strings with standard dispatch. Use
+  UTF-8 source for literals and interpolation. Even `"#{text}"` can return
+  a different encoding in a non-UTF-8 file. Literals, `==`, `!=`,
+  concatenation with `+` and interpolation of single String expressions
+  preserve Unicode code point sequences. Lean uses lists of natural
   numbers, so the universal claim covers every such sequence. No normalization,
   indexing, byte operations, implicit conversion of other types or ordering.
 - `RSpecLean::Boolean` declares both `true` and `false`. Conditions, logical
@@ -237,7 +239,8 @@ end
   with `nil`. Lean uses `Option` for the combination. Equality lifts a plain
   value to `some` and nil to `none`, so false and nil remain distinct.
   A guarded `return` with `if` or `unless` skips the remaining statements.
-  Bare return and fall-through after a final guarded return yield nil.
+  A bare `return`, `return()` and fall-through after a final guarded return
+  yield nil. A final `if` or `unless` with an `else` can return from either branch.
 - RSpec `be(true)`, `be(false)`, `be(nil)` use singleton identity, equivalent
   to value equality in this domain. `be_nil` and Minitest `assert_nil` check
   exactly nil. String identity and other uses of `be(value)` are unsupported.

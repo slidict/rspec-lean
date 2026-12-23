@@ -32,7 +32,7 @@ module RSpecLean
 
     STRING = :string
     NIL_TYPE = :nil
-    INPUTS = { Integer => INTEGER, String => STRING, Boolean => BOOLEAN }.freeze
+    INPUTS = { Integer => INTEGER, String => STRING, Boolean => BOOLEAN }.compare_by_identity.freeze
     OPTIONAL = { INTEGER => :optional_integer, STRING => :optional_string, BOOLEAN => :optional_boolean }.freeze
     RESULTS = [*INPUTS.values, NIL_TYPE, *OPTIONAL.values].freeze
 

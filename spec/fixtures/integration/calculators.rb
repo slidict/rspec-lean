@@ -55,6 +55,14 @@ class Label
     enabled && text != ""
   end
 
+  def position(enabled)
+    unless enabled
+      return()
+    else
+      1
+    end
+  end
+
   def flag(enabled)
     return false if enabled
 

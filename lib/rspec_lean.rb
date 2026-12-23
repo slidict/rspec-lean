@@ -31,7 +31,7 @@ module RSpecLean
 
     def verify(spec)
       raise SpecificationError, "expected an RSpecLean::Specification" unless spec.is_a?(Specification)
-      unless spec.parameters.values.all? { |type| IR::INPUTS.key?(type) }
+      unless spec.parameters.each_value.all? { |type| IR::INPUTS.key?(type) }
         return Result.unsupported("Only Integer, String and RSpecLean::Boolean parameters are supported",
                                   location: spec.location)
       end

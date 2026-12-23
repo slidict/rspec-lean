@@ -3,12 +3,16 @@
 `RSpecLean.Ruby` models pure, total expressions after type and scope checking.
 It assumes the standard Ruby operators without overrides. The statements
 `RSpecLean::Generator::TheoremGenerator` writes against it are not what the
-prover proves: the prover translates the IR itself (see [Integer proofs](prover.md)).
+prover proves: the prover translates the IR itself (see [Lean proofs](prover.md)).
 
 | Ruby | Lean evaluation |
 | --- | --- |
 | Integer literals, `+`, `-`, `*`, unary minus | Unbounded `Int` with `add`, `sub`, `mul`, `neg`. |
-| `<`, `<=`, `>`, `>=`, `==`, `!=` | `lt`, `le`, `gt`, `ge`, `equal`, `unequal` decide integer relations and return `Bool`. |
+| `<`, `<=`, `>`, `>=` | `lt`, `le`, `gt`, `ge` decide integer relations and return `Bool`. |
+| UTF-8 strings, String `+`, String interpolation | `List Nat` holds Unicode code points in order. `concat` appends lists without normalization. |
+| `true`, `false`, `nil` | Booleans use `Bool`. A nil-only result is `none : Option Unit`. |
+| `==`, `!=` | `equal` and `unequal` compare values of the same type. For optional values, nil becomes `none` and a plain value becomes `some`, including `some false`. |
+| Guarded `return` | `choose` selects the return value or the remaining statements. An `unless` guard negates the condition. |
 | `Integer#abs` | `abs` negates negative inputs and preserves zero and positive inputs. |
 | `!`, `&&`, `\|\|` | `logicalNot`, `logicalAnd`, `logicalOr` use Booleans only. The latter two delay the right operand until needed. |
 | `if` and ternary | `choose` evaluates only the selected branch. Both branches have the same type. Nest choices for `elsif`. |

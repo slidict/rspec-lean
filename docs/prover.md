@@ -1,4 +1,4 @@
-# Integer proofs
+# Lean proofs
 
 Pass an IR theorem to `RSpecLean::Prover::Runner.new.run(theorem)`.
 Use an installed Lean 4 executable on PATH or set `lean:` to its binary.
@@ -12,14 +12,20 @@ result is `lean_unavailable`; install it with `elan toolchain install`. The
 work directory also gets that `lean-toolchain` file, and the child gets
 `ELAN_TOOLCHAIN` set to it. Any other binary runs as given.
 
-The strategy encodes symbols, translates booleans to propositions and represents
-absolute value by casting `Int.natAbs` to an integer. It uses only
-`try`, `simp only [subject]`, `repeat'`, `split`, `first`, `omega`, `decide`
-and `refine`. Guard existence is checked separately with integer witnesses
-drawn from 0, 1 and −1. The strategy tries every combination for up to
-three parameters. For longer signatures it tries the three uniform
-assignments and up to 24 mixed assignments that vary values at every
-parameter position. The mixed search covers only some combinations.
+The strategy encodes symbols, represents Boolean values as `Bool`, and
+casts `Int.natAbs` to an integer for absolute value. It models UTF-8 strings
+as lists of natural numbers holding code points and optional results as
+`Option`. Comparisons use `decide`. The proof tactics include `simp only
+[subject]`, `split`, `simp_all`, `omega`, `decide` and `grind`.
+
+Guard existence is checked separately. Integer witnesses come from 0, 1
+and −1. Boolean witnesses are false and true. For strings the strategy
+uses the empty string and up to two distinct nonempty strings from the
+guard, including call arguments, filling unused slots with `"a"` and `"b"`.
+It tries every combination of these candidates for up to three parameters.
+For longer signatures it tries three uniform assignments of candidate
+indexes and up to 24 mixed assignments. The mixed search covers only some
+combinations. Each claim still quantifies over all declared inputs.
 
 The runner receives the IR theorem and builds its Lean source through this
 strategy. It does not use the statements over `RSpecLean.Ruby` that
