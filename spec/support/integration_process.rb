@@ -11,7 +11,7 @@ module IntegrationProcess
   ROOT = File.expand_path("../..", __dir__)
   FIXTURES = File.join(ROOT, "spec/fixtures/integration")
   # Run with the fixture directory as its argument.
-  SHARED = <<~RUBY
+  SHARED = <<~'RUBY'
     require "json"
     require "rspec_lean"
     require File.join(ARGV[0], "calculators.rb")
@@ -22,16 +22,23 @@ module IntegrationProcess
     fixture = File.join(ARGV[0], "rspec_proofs.rb")
     lines = File.readlines(fixture)
     labels = %w[IntegrationCalculator#distance OffByOneCalculator#increment TrappedDistance#distance
-                EarlyReturnDistance#distance IntegrationList#doubled TripledList#doubled EmptyTrapList#total
-                DestructiveList#doubled]
+                EarlyReturnDistance#distance ClassMethodCalculator.shift ClassMethodCalculator.difference
+                ModuleFunctionCalculator.clamp_nonneg WrongKeywordCalculator.difference
+                IntegrationList#doubled TripledList#doubled EmptyTrapList#total DestructiveList#doubled]
     results = labels.to_h do |label|
-      name, method = label.split("#")
+      singleton = label.include?(".")
+      name, method = label.split(singleton ? "." : "#", 2)
       target = Object.const_get(name)
-      group = lines.index { |text| text.start_with?("RSpec.describe \#{name} do") }
-      line = lines.each_index.find { |index| index > group && lines[index].include?("prove :\#{method},") } + 1
-      parameters = target.instance_method(method).parameters.to_h { |_, param| [param, param == :xs ? [Integer] : Integer] }
+      group = lines.index { |text| text.start_with?("RSpec.describe #{name} do") }
+      selector = singleton ? %(".#{method}") : ":#{method}"
+      line = lines.each_index.find { |index| index > group && lines[index].include?("prove #{selector},") } + 1
+      owner = singleton ? target.singleton_class : target
+      parameters = owner.public_instance_method(method).parameters.to_h do |_, param|
+        [param, param == :xs ? [Integer] : Integer]
+      end
       spec = RSpecLean::Specification.new(target:, method_name: method.to_sym, parameters:, body: proc {},
-                                          syntax: :rspec, location: [fixture, line])
+                                          syntax: :rspec, location: [fixture, line],
+                                          kind: singleton ? :singleton : :instance)
       result = RSpecLean.verify(spec)
       [label, [result.status, result.reason&.to_s]]
     end

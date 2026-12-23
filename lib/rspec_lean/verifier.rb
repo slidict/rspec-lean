@@ -108,7 +108,7 @@ module RSpecLean
       end
 
       def label(spec)
-        "#{spec.target}##{spec.method_name}"
+        spec.label
       end
     end
   end

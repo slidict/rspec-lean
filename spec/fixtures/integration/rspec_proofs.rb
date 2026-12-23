@@ -39,6 +39,29 @@ RSpec.describe EarlyReturnDistance do
   end
 end
 
+RSpec.describe ClassMethodCalculator do
+  prove ".shift", base: Integer, delta: Integer do |base, delta|
+    expect(described_class.shift(base, delta:)).to eq(base + delta)
+  end
+
+  prove ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+    expect(described_class.difference(subtrahend:, minuend:)).to eq(minuend - subtrahend)
+  end
+end
+
+RSpec.describe ModuleFunctionCalculator do
+  prove ".clamp_nonneg", value: Integer do |value|
+    expect(described_class.clamp_nonneg(value:)).to be >= 0
+    expect(described_class.clamp_nonneg(value:)).to eq(value) if value >= 0
+  end
+end
+
+RSpec.describe WrongKeywordCalculator do
+  prove ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+    expect(described_class.difference(minuend:, subtrahend:)).to eq(subtrahend - minuend)
+  end
+end
+
 RSpec.describe IntegrationList do
   prove :doubled, xs: [Integer] do |xs|
     expect(subject.doubled(xs).length).to eq(xs.length)

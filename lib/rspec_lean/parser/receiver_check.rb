@@ -10,22 +10,45 @@ module RSpecLean
         @proof_call.name == :prove
       end
 
-      def instance?(node)
-        case shape(node)
+      def target_receiver?(node)
+        @kind == :singleton ? singleton_receiver?(node) : instance_receiver?(node)
+      end
+
+      def plain_call?(node)
+        node.is_a?(Prism::CallNode) && !node.block && node.call_operator != "&."
+      end
+
+      def instance_receiver?(node)
+        return false unless plain_call?(node)
+
+        case [node.receiver, node.name, *arguments(node)]
         in [nil, :subject] then rspec?
-        in [Prism::CallNode => receiver, :new] then rspec? && shape(receiver) == [nil, :described_class]
-        in [Prism::Node => receiver, :new] then target_constant?(receiver)
+        in [Prism::CallNode => receiver, :new] then described_class_call?(receiver)
+        in [Prism::ConstantReadNode | Prism::ConstantPathNode => receiver, :new] then target_constant?(receiver)
         else false
         end
       end
 
-      def target_constant?(receiver)
+      def singleton_receiver?(node)
+        case node
+        when Prism::CallNode then described_class_call?(node)
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then target_constant?(node, allow_module: true)
+        else false
+        end
+      end
+
+      def described_class_call?(node)
+        rspec? && plain_call?(node) && node.receiver.nil? && node.name == :described_class && arguments(node).empty?
+      end
+
+      def target_constant?(receiver, allow_module: false)
         constant(receiver)
         return false unless @target
 
         actual = resolve_path(constant_name(receiver))
         expected = rspec? ? resolve_path("::#{@target.delete_prefix('::')}") : resolve_path(constant_name(@target))
-        actual.is_a?(Class) && BasicObject.instance_method(:equal?).bind_call(actual, expected)
+        valid_type = allow_module ? actual.is_a?(Module) : actual.is_a?(Class)
+        valid_type && BasicObject.instance_method(:equal?).bind_call(actual, expected)
       end
 
       def resolve_path(path, nesting = nil)

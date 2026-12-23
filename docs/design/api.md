@@ -6,8 +6,9 @@ verifier checks it with Lean.
 ## Shared architecture
 
 Both gems load `rspec_lean` once by feature name. Each adapter builds an immutable
-`RSpecLean::Specification` containing the target class, method symbol, ordered
-parameter types, original block, syntax and declaration location (file and line).
+`RSpecLean::Specification` containing the target class or module, method symbol,
+method kind (`:instance` or `:singleton`), ordered parameter types, original block,
+syntax and declaration location (file and line).
 Equality requires the same block object and matching fields. The block supplies
 identity and source location only. The parser will read its source. The verifier
 never executes the block or samples inputs.
@@ -33,18 +34,43 @@ Each entry point checks that its version matches the shared code first.
 
 ## Public API for RSpec and Minitest
 
-The official forms are `prove :m, arg: Type do |arg|` and
-`assert_proof Class, :m, arg: Type do |arg|`. The target must be a class and
-the method a public instance method with only required positional arguments.
-Keyword names, order and count must match both the method and the block.
-Each type must be a class, or a one-element array holding a class: `xs: [Integer]`
-declares an Array of Integers (see [Arrays of Integers](collections.md)). The required block accepts positional parameters
-reported as `:opt` or `:req` by Ruby. Invalid declarations raise
-`RSpecLean::SpecificationError` immediately.
+The official forms are:
 
-RSpec uses `described_class` and registers one example named `proves #m` at
-the call site. Positional symbols such as `:focus` are tags. Every keyword
-declares an input. Minitest checks the declaration when the assertion runs.
+- Public instance methods: `prove :m, arg: Type do |arg|` and
+  `assert_proof Class, :m, arg: Type do |arg|`
+- Public class methods (`def self.m`, `class << self`) and `module_function`:
+  `prove ".m", arg: Type do |arg|` and
+  `assert_proof ClassOrModule, ".m", arg: Type do |arg|`
+
+For instance methods (`:m`), the target must be a `Class` and the method a
+public instance method. For singleton methods (`".m"`), the target must be a
+`Class` or `Module` and the method a public singleton method (class method or
+`module_function`). Methods may take only required positional (`:req`) and
+required keyword (`:keyreq`) parameters; optional parameters, splats, keyword
+splats, `**nil`, destructuring, forwarding (`...`), and block parameters are
+rejected. Keyword names, order and count in the declaration must match both the
+method signature and the block. Each type must be a class, or a one-element
+array holding a class: `xs: [Integer]` declares an Array of Integers (see
+[Arrays of Integers](collections.md)). The required block always accepts
+positional parameters reported as `:opt` or `:req` by Ruby. Invalid
+declarations raise `RSpecLean::SpecificationError` immediately.
+
+RSpec uses `described_class` and registers one example named `proves #m` (for
+instance methods) or `proves .m` (for class or module methods) at the call
+site. Positional symbols such as `:focus` are tags. Every keyword declares an
+input. Minitest checks the declaration when the assertion runs.
+
+Inside the proof block, calls to the target method must match both its kind and
+its parameter calling convention:
+
+- Instance methods (`:m`) accept `subject`, `described_class.new`, or
+  `Target.new` in RSpec, and `Target.new` in Minitest.
+- Class and module methods (`".m"`) accept `described_class` or `Target` in
+  RSpec, and `Target` in Minitest.
+- Required positional parameters must be passed positionally; required keyword
+  parameters must be passed as keyword arguments (in any order, including
+  Ruby 3.1+ shorthand such as `value:`). Passing a Hash literal or splat for
+  keyword arguments is rejected.
 
 ### Calculator acceptance example
 
@@ -133,6 +159,68 @@ class CalculatorProofTest < Minitest::Test
   def test_distance
     assert_proof Calculator, :distance, a: Integer, b: Integer do |a, b|
       assert_equal((a - b).abs, Calculator.new.distance(a, b))
+    end
+  end
+end
+```
+
+### Class methods, `module_function`, and required keyword arguments
+
+```ruby
+class LinearService
+  def self.shift(base, delta:)
+    base + delta
+  end
+
+  class << self
+    def difference(minuend:, subtrahend:)
+      minuend - subtrahend
+    end
+  end
+end
+
+module MathHelpers
+  module_function
+
+  def clamp_nonneg(value:)
+    value < 0 ? 0 : value
+  end
+end
+```
+
+```ruby
+# RSpec
+RSpec.describe LinearService do
+  prove ".shift", base: Integer, delta: Integer do |base, delta|
+    expect(described_class.shift(base, delta:)).to eq(base + delta)
+  end
+
+  prove ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+    expect(described_class.difference(subtrahend:, minuend:)).to eq(minuend - subtrahend)
+  end
+end
+
+RSpec.describe MathHelpers do
+  prove ".clamp_nonneg", value: Integer do |value|
+    expect(described_class.clamp_nonneg(value:)).to be >= 0
+    expect(described_class.clamp_nonneg(value:)).to eq(value) if value >= 0
+  end
+end
+```
+
+```ruby
+# Minitest
+class LinearServiceProofTest < Minitest::Test
+  def test_shift
+    assert_proof LinearService, ".shift", base: Integer, delta: Integer do |base, delta|
+      assert_equal(base + delta, LinearService.shift(base, delta:))
+    end
+  end
+
+  def test_clamp_nonneg
+    assert_proof MathHelpers, ".clamp_nonneg", value: Integer do |value|
+      assert_operator(MathHelpers.clamp_nonneg(value:), :>=, 0)
+      assert_equal(value, MathHelpers.clamp_nonneg(value:)) if value >= 0
     end
   end
 end
@@ -247,12 +335,22 @@ local of the same name inside the block only. Everything else about Arrays is
 
 ## Trust boundary
 
-RSpec `subject` and Minitest `Class.new` are syntactic receivers for a stateless
-instance method. Verification creates no instance. Reject custom subjects,
-shared context imports, mocks, setup hooks, instance variables, dynamic dispatch
-and initialization logic. Literal `let` names unrelated to the receiver are allowed.
-Verification checks the owners and native implementations of Array methods and
-Integer and Boolean operators, including inherited equality and negation. It rejects replacements.
+RSpec `subject`, `described_class.new`, and Minitest `Class.new` are syntactic
+receivers for a stateless instance method; RSpec `described_class` / `Target`
+and Minitest `Target` are syntactic receivers for a stateless class method
+(`def self.m` or `class << self`) or `module_function`. Instance and singleton
+receivers are strictly separated so `#m` and `.m` cannot be confused.
+Verification creates no instance. Reject custom subjects, shared context
+imports, mocks, setup hooks, instance variables, dynamic dispatch, dynamic
+definitions (`define_method`, `define_singleton_method`, `class_eval`,
+`module_eval`, `instance_eval`) anywhere in the class or module that encloses the
+target `def`, aliases, inherited or mixed-in methods (`extend` / `prepend`), and custom initialization logic on instance-method
+targets. Literal `let` names unrelated to the receiver are allowed.
+Verification verifies method ownership (`target` for instance methods,
+`target.singleton_class` for class and module methods), checks the loaded
+`InstructionSequence` against the parsed `DefNode`, and checks the owners and
+native implementations of Array methods and Integer and Boolean operators,
+including inherited equality and negation. It rejects replacements.
 MRI may expose a native numeric operation through a VM delegate to C.
 Custom input classes are outside scope.
 

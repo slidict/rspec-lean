@@ -97,12 +97,27 @@ module RSpecLean
       end
     end
 
-    Parameter = Data.define(:name, :type, :location) do
+    PARAMETER_KINDS = %i[positional keyword].freeze
+
+    Parameter = Data.define(:name, :type, :location, :kind) do
       include Node
+
+      def initialize(kind: :positional, **fields)
+        super(**fields, kind:)
+      end
 
       def validate
         check_name(name)
         check_type(type)
+        check(PARAMETER_KINDS.include?(kind), "invalid parameter kind")
+      end
+
+      def keyword?
+        kind == :keyword
+      end
+
+      def positional?
+        kind == :positional
       end
     end
   end
