@@ -10,12 +10,23 @@ module RSpecLean
       def build(target:, method_name:, parameters:, body:, location:, syntax: nil) # rubocop:disable Metrics/ParameterLists
         name, kind = parse_selector(method_name)
         validate_method(target, name, parameters.keys, kind)
-        raise SpecificationError, "each parameter type must be a Class" unless parameters.values.all?(Class)
+        validate_types(parameters)
         raise SpecificationError, "a proof block is required" unless body.is_a?(Proc)
         raise SpecificationError, "unknown proof syntax" unless %i[rspec minitest].include?(syntax)
 
         check_signature("block", body.parameters, parameters.keys, %i[req opt])
         RSpecLean::Specification.new(target:, method_name: name, parameters:, body:, kind:, syntax:, location:)
+      end
+
+      def validate_types(parameters)
+        return if parameters.values.all? { |type| type?(type) }
+
+        raise SpecificationError, "each parameter type must be a Class or a one-element Array of a Class"
+      end
+
+      # An element type in brackets, such as [Integer], declares an Array of it.
+      def type?(type)
+        type.is_a?(Class) || (type.is_a?(Array) && type.size == 1 && type.first.is_a?(Class))
       end
 
       # The selector alone decides the method kind: :m is an instance method, ".m" a singleton method.

@@ -121,13 +121,22 @@ module RSpecLean
       def declaration(call)
         name, types, target, kind = super
         unsupported(call) unless matching_declaration?(call, name, target, kind)
-        unsupported(call) unless types.values.all? { |type| resolve_path(type).equal?(Integer) }
+        unsupported(call) unless types.all? { |key, type| matches_type?(type, @spec.parameters[key]) }
         [name, types, target, kind]
       end
 
       def matching_declaration?(call, name, target, kind)
         SYNTAX[@spec.syntax] == call.name && name == @spec.method_name && kind == @spec.kind &&
           (!target || matches_target?(target))
+      end
+
+      # Integer, or [Integer] for an Array of Integers.
+      def matches_type?(reference, declared)
+        array = reference.is_a?(Array)
+        return false unless array == declared.is_a?(Array)
+
+        element = resolve_path(array ? reference.first : reference)
+        BasicObject.instance_method(:equal?).bind_call(element, Integer)
       end
     end
 
@@ -184,12 +193,13 @@ module RSpecLean
         @used = @scope.dup
         @bindings = []
         @obligations = []
+        @conditions = []
       end
 
       def transform(body)
         statements(body, nil)
         located(body) do
-          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body))
+          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body), @conditions)
         end
       end
 
@@ -226,6 +236,7 @@ module RSpecLean
       def branch(node, guard)
         condition = expression(node.predicate)
         negative = IR::Unary.new(:!, condition, location(node))
+        @conditions << combine(guard, condition)
         outer = @scope
         @scope = outer.dup
         statements(node.statements, combine(guard, condition))

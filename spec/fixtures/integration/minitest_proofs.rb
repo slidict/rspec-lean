@@ -58,6 +58,31 @@ class IntegrationProofTest < Minitest::Test
     end
   end
 
+  def test_list_doubled
+    assert_proof IntegrationList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.length, IntegrationList.new.doubled(xs).length)
+      assert_equal(xs.sum * 2, IntegrationList.new.doubled(xs).sum)
+    end
+  end
+
+  def test_list_tripled
+    assert_proof TripledList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.sum * 2, TripledList.new.doubled(xs).sum)
+    end
+  end
+
+  def test_list_empty_trap
+    assert_proof EmptyTrapList, :total, xs: [Integer] do |xs|
+      assert_equal(xs.sum, EmptyTrapList.new.total(xs))
+    end
+  end
+
+  def test_list_destructive
+    assert_proof DestructiveList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.length, DestructiveList.new.doubled(xs).length)
+    end
+  end
+
   def test_ordinary
     assert_equal 2, IntegrationCalculator.new.distance(3, 5)
   end

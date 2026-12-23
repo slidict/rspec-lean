@@ -49,9 +49,11 @@ public instance method. For singleton methods (`".m"`), the target must be a
 required keyword (`:keyreq`) parameters; optional parameters, splats, keyword
 splats, `**nil`, destructuring, forwarding (`...`), and block parameters are
 rejected. Keyword names, order and count in the declaration must match both the
-method signature and the block. Each type must be a class. The required block
-always accepts positional parameters reported as `:opt` or `:req` by Ruby.
-Invalid declarations raise `RSpecLean::SpecificationError` immediately.
+method signature and the block. Each type must be a class, or a one-element
+array holding a class: `xs: [Integer]` declares an Array of Integers (see
+[Arrays of Integers](collections.md)). The required block always accepts
+positional parameters reported as `:opt` or `:req` by Ruby. Invalid
+declarations raise `RSpecLean::SpecificationError` immediately.
 
 RSpec uses `described_class` and registers one example named `proves #m` (for
 instance methods) or `proves .m` (for class or module methods) at the call
@@ -258,8 +260,9 @@ than `RSpecLean::Result`, or a `StandardError` from the verifier raises
 `cause` when the verifier raises.
 
 Failures include the verifier message and use an RSpec expectation failure or
-`Minitest::Assertion`. Only `proved` passes. Non-Integer declarations are
-accepted but yield `unsupported` before calling the verifier.
+`Minitest::Assertion`. Only `proved` passes. Declarations whose types are not
+Integer or `[Integer]` (for example `String` or `[String]`) are accepted but
+yield `unsupported` before calling the verifier.
 
 The default verifier maps its stages to these statuses:
 
@@ -280,6 +283,7 @@ failed example whose exception is `RSpecLean::VerificationError`.
 The following rules govern the planned parser. Expressions are pure and use
 Integer literals, `+`, `-`, `*`, unary `-`, comparisons, `==`, `!=`, `&&`, `||`,
 `!`, local variables and assignment. Only Integer receivers support `abs`.
+Arrays of Integers add the operations of [Arrays of Integers](#arrays-of-integers).
 Conditional expressions include the ternary form. Preconditions use
 `if`/`elsif`/`else` or modifier `if`. A guarded expectation proves only the
 implication from its branch condition. The absolute example says nothing
@@ -302,8 +306,32 @@ All must hold. A block without an expectation or assertion is rejected.
 | `expect(p).to eq(true)` | `assert(p)` | Boolean expression p is true |
 
 The parser rejects all other matchers, matcher blocks, assertions and calls
-beyond the target method and supported Integer operations. Unsupported syntax
-is never ignored or executed.
+beyond the target method and the supported Integer and Array operations.
+Unsupported syntax is never ignored or executed.
+
+### Arrays of Integers
+
+A parameter declared `[Integer]` and an Array result are Lean `List Int`. The
+same expressions work in the method under test and in the proof block:
+
+| Ruby | Meaning |
+| --- | --- |
+| `[1, x]`, `[]` | Array literal of Integers (no splat) |
+| `xs.length`, `xs.size`, `xs.sum`, `xs.empty?`, `xs.reverse` | length, sum (0 when empty), emptiness, new reversed array |
+| `xs + ys`, `xs == ys`, `xs != ys` | concatenation and Array equality |
+| `xs.include?(x)`, `xs.fetch(i, default)` | membership and lookup. Negative `i` counts from the end. An index outside the array gives `default` only if it fits a signed C `long`. |
+| `xs.map { \|x\| e }` | new array of the results; `e` is an Integer expression |
+| `xs.select { \|x\| p }`, `xs.filter`, `xs.reject` | elements for which the Boolean `p` holds (or does not hold), order and duplicates kept |
+| `xs.count { \|x\| p }`, `xs.any? { \|x\| p }`, `xs.all? { \|x\| p }` | count; `any?` is false and `all?` true for the empty array |
+
+For `fetch`, the prover also checks that the index fits a signed C `long` on
+the Ruby host. Larger or smaller Integers raise `RangeError` even on `[]`.
+A guard such as `if i >= -100 && i <= 100` can establish the required bounds.
+
+A block takes exactly one plain parameter and holds one expression, which may
+read locals of the enclosing method or proof block. A block parameter shadows a
+local of the same name inside the block only. Everything else about Arrays is
+`unsupported`; [Arrays of Integers](collections.md) lists what is left and why.
 
 ## Trust boundary
 
@@ -321,13 +349,13 @@ targets. Literal `let` names unrelated to the receiver are allowed.
 Verification verifies method ownership (`target` for instance methods,
 `target.singleton_class` for class and module methods), checks the loaded
 `InstructionSequence` against the parsed `DefNode`, and checks the owners and
-native implementations of Integer and Boolean operators, including inherited
-equality and negation. It rejects replacements.
+native implementations of Array methods and Integer and Boolean operators,
+including inherited equality and negation. It rejects replacements.
 MRI may expose a native numeric operation through a VM delegate to C.
 Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of
-standard Ruby Integer semantics. Lean must check the prover's generated proofs offline
+standard Ruby Integer and Array semantics. Lean must check the prover's generated proofs offline
 without `sorry` or unverified axioms. A configured verifier is trusted to
 report its result honestly.
 
@@ -336,5 +364,8 @@ report its result honestly.
 1. Record declarations, validate signatures and map results in both frameworks. Done.
 2. Parse method and block source, reject unsupported constructs and check core methods. Done.
 3. Translate obligations and guard satisfiability checks to Lean and check proofs. Done.
-4. Extend the same natural syntax to String values, interpolation, `nil` returns
-   and `between?`. All four are outside the initial subset.
+4. Arrays of Integers: `[Integer]` parameters and results, `length`, `sum`,
+   `fetch`, `map`, `select` and the other operations above. Done.
+5. Extend the same natural syntax to Hash, `nil` returns (`xs[i]`, `first`, `min`),
+   sorting, String values, interpolation and `between?`. All are outside the
+   current subset; see [Arrays of Integers](collections.md) for the follow-ups.

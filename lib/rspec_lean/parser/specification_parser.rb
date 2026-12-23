@@ -82,8 +82,16 @@ module RSpecLean
           unsupported(pair) unless pair.is_a?(Prism::AssocNode)
           key = symbol(pair.key)
           unsupported(pair) if types.key?(key)
-          types[key] = constant(pair.value)
+          types[key] = type_reference(pair.value)
         end
+      end
+
+      # A constant, or `[Constant]` for an Array of it as a one-element list.
+      def type_reference(node)
+        return constant(node) unless node.is_a?(Prism::ArrayNode)
+
+        unsupported(node) unless node.elements.one? && node.opening_loc
+        [constant(node.elements.first)]
       end
 
       def symbol(node)

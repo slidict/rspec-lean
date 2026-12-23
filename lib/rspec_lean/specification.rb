@@ -7,7 +7,8 @@ module RSpecLean
       raise SpecificationError, "unknown method kind" unless Specification::KINDS.include?(kind)
 
       file, line = location
-      super(**attributes, parameters: parameters.dup.freeze, location: [file.dup.freeze, line].freeze, kind:)
+      types = parameters.transform_values { |type| type.is_a?(Array) ? type.dup.freeze : type }
+      super(**attributes, parameters: types.freeze, location: [file.dup.freeze, line].freeze, kind:)
     end
 
     # Some Ruby 3.2 versions skip initialization in Data#with.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "proof_assertions"
+require_relative "proof_arrays"
 
 module RSpecLean
   module Parser
@@ -48,6 +49,7 @@ module RSpecLean
     module ProofBody
       include ProofAssertions
       include CallArguments
+      include ProofArrays
 
       private
 
@@ -57,6 +59,7 @@ module RSpecLean
         @method_name = name
         @target = target
         @assertion = false
+        @block_parameters = []
         statements(block.body) if block.body
         unsupported(block) unless @assertion
       end
@@ -120,21 +123,18 @@ module RSpecLean
         when Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode then nil
         when Prism::LocalVariableReadNode then local_read(node)
         when Prism::IfNode then conditional(node)
-        when Prism::AndNode, Prism::OrNode then logical_expression(node)
+        when Prism::AndNode, Prism::OrNode, Prism::ArrayNode then composite_expression(node)
         when Prism::ParenthesesNode then single_expression(node.body, node)
         when Prism::CallNode then operation(node)
         else unsupported(node)
         end
       end
 
-      def logical_expression(node)
+      def composite_expression(node)
+        return array_expression(node) if node.is_a?(Prism::ArrayNode)
+
         unsupported(node) unless %w[&& ||].include?(node.operator)
-
         compare(node.left, node.right)
-      end
-
-      def local_read(node)
-        unsupported(node) unless node.depth.zero? && @assigned.include?(node.name)
       end
 
       def conditional(node)
@@ -151,13 +151,15 @@ module RSpecLean
       end
 
       def operation(node)
+        return block_operation(node) if node.block
+
         case shape(node)
         in [Prism::Node => receiver, ^@method_name, *args] if target_receiver?(receiver)
           validate_call_arguments(node, args)
         in [Prism::Node => left, :+ | :- | :* | :>= | :> | :< | :<= | :== | :!=, right]
           compare(left, right)
         in [Prism::Node => value, :abs | :-@ | :!] then expression(value)
-        else unsupported(node)
+        else array_operation(node)
         end
       end
     end

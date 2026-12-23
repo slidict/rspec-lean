@@ -43,9 +43,10 @@ module RSpecLean
 
       def typed_parameters(args, spec)
         args.map do |arg|
-          reject_node(arg) unless spec.parameters.fetch(arg.name).equal?(Integer)
+          type = IR.type_for(spec.parameters.fetch(arg.name))
+          reject_node(arg) if type.is_a?(IR::Unsupported)
           kind = arg.is_a?(Prism::RequiredKeywordParameterNode) ? :keyword : :positional
-          IR::Parameter.new(arg.name, IR::INTEGER, location(arg), kind)
+          IR::Parameter.new(arg.name, type, location(arg), kind)
         end
       end
     end

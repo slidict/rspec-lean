@@ -23,7 +23,8 @@ module IntegrationProcess
     lines = File.readlines(fixture)
     labels = %w[IntegrationCalculator#distance OffByOneCalculator#increment TrappedDistance#distance
                 EarlyReturnDistance#distance ClassMethodCalculator.shift ClassMethodCalculator.difference
-                ModuleFunctionCalculator.clamp_nonneg WrongKeywordCalculator.difference]
+                ModuleFunctionCalculator.clamp_nonneg WrongKeywordCalculator.difference
+                IntegrationList#doubled TripledList#doubled EmptyTrapList#total DestructiveList#doubled]
     results = labels.to_h do |label|
       singleton = label.include?(".")
       name, method = label.split(singleton ? "." : "#", 2)
@@ -32,7 +33,9 @@ module IntegrationProcess
       selector = singleton ? %(".#{method}") : ":#{method}"
       line = lines.each_index.find { |index| index > group && lines[index].include?("prove #{selector},") } + 1
       owner = singleton ? target.singleton_class : target
-      parameters = owner.public_instance_method(method).parameters.to_h { |_, param| [param, Integer] }
+      parameters = owner.public_instance_method(method).parameters.to_h do |_, param|
+        [param, param == :xs ? [Integer] : Integer]
+      end
       spec = RSpecLean::Specification.new(target:, method_name: method.to_sym, parameters:, body: proc {},
                                           syntax: :rspec, location: [fixture, line],
                                           kind: singleton ? :singleton : :instance)
