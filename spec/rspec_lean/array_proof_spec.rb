@@ -119,6 +119,11 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
            "expect(!subject.contains(xs, value)).to eq(true) if xs.empty?"
     proves "membership in a repeated element", :contains, "expect(subject.contains([value, value], value)).to eq(true)"
     refuses "membership for every array", :contains, "expect(subject.contains(xs, value)).to eq(true)"
+    proves "the length of a literal built from an Integer parameter", :literal,
+           "expect(subject.literal(num).length).to eq(3)"
+    proves "the sum of a literal built from an Integer parameter", :literal,
+           "expect(subject.literal(num).sum).to eq(num * 2 + 2)"
+    refuses "a wrong length of a literal", :literal, "expect(subject.literal(num).length).to eq(4)"
   end
 
   describe "guards and preconditions" do

@@ -65,22 +65,29 @@ module RSpecLean
 
       # Whether the theorem uses fetch, so its definition is part of the source.
       def fetch?
-        @fetch ||= [@theorem.target.body, *@theorem.bindings.map(&:value),
-                    *@theorem.obligations.flat_map { |item| [item.claim, item.guard] }]
-                   .compact.any? { |expr| uses?(expr, :fetch) }
+        @fetch ||= expressions.any? { |expr| contains?(expr) { |node| node.is_a?(IR::Send) && node.name == :fetch } }
       end
 
-      def uses?(expr, name)
-        return true if expr.is_a?(IR::Send) && expr.name == name
+      def expressions
+        [@theorem.target.body, *@theorem.bindings.map(&:value),
+         *@theorem.obligations.flat_map { |item| [item.claim, item.guard] }].compact
+      end
+
+      # Whether expr or any expression inside it satisfies the block.
+      def contains?(expr, &block)
+        return true if yield(expr)
 
         expr.to_h.each_value.any? do |child|
           children = child.is_a?(Array) ? child : [child]
-          children.any? { |item| item.is_a?(IR::Expression) && uses?(item, name) }
+          children.any? { |item| item.is_a?(IR::Expression) && contains?(item, &block) }
         end
       end
 
+      # A goal is over arrays when a parameter is an Array or any expression has an
+      # Array value, such as a literal or a call that returns one.
       def lists?
-        @lists ||= !list_parameters.empty?
+        @lists ||= !list_parameters.empty? ||
+                   expressions.any? { |expr| contains?(expr) { |node| node.type == IR::INTEGER_ARRAY } }
       end
 
       def list_parameters
