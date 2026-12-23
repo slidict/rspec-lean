@@ -22,6 +22,8 @@ module RSpecLean
 
       def bounds_goals
         checks = @theorem.bindings.map { |binding| bounds(binding.value) }
+        # A guard joins conditions with &&, so each one is checked only where Ruby evaluates it.
+        @theorem.conditions.each { |condition| checks << bounds(condition) }
         @theorem.obligations.each do |item|
           checks << bounds(item.guard) if item.guard
           checks << guarded_bounds(item.guard, bounds(item.claim))

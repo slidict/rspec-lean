@@ -186,12 +186,13 @@ module RSpecLean
         @used = @scope.dup
         @bindings = []
         @obligations = []
+        @conditions = []
       end
 
       def transform(body)
         statements(body, nil)
         located(body) do
-          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body))
+          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body), @conditions)
         end
       end
 
@@ -228,6 +229,7 @@ module RSpecLean
       def branch(node, guard)
         condition = expression(node.predicate)
         negative = IR::Unary.new(:!, condition, location(node))
+        @conditions << combine(guard, condition)
         outer = @scope
         @scope = outer.dup
         statements(node.statements, combine(guard, condition))

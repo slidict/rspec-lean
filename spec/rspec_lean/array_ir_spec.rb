@@ -192,6 +192,18 @@ RSpec.describe RSpecLean::Prover::Strategy, "arrays" do
     expect(lean.lines.grep(/^theorem bounds2/).first).to include("→", "(subjectBounds ")
   end
 
+  it "requires index bounds for branch conditions under their enclosing guard" do
+    fetch = ir::Send.new(:fetch, xs, [n, zero])
+    outer = binary(:>, n, zero)
+    condition = binary(:"&&", outer, binary(:==, fetch, zero))
+    lean = described_class.new(theorem(unary(:sum, xs)).with(conditions: [condition])).source
+    expect(lean).to include("def rubyFetch")
+    goal = lean.lines.grep(/^theorem bounds0/).first
+    lower = "#{RbConfig::LIMITS.fetch('LONG_MIN')} ≤ i"
+    expect(goal).to include("→", lower)
+    expect(goal.index("→")).to be < goal.rindex(lower)
+  end
+
   it "keeps integer-only theorems on the original tactic text" do
     integer = RSpecLean::IR::Function.new(:f, [params.last], binary(:+, n, zero))
     call = ir::Call.new(:f, [n], :integer)

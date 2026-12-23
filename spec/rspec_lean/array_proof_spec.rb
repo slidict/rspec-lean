@@ -118,6 +118,15 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
             "expect([].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)).to eq(0)"
     refuses "an underflowing index in a call", :at,
             "expect(subject.at([], #{RbConfig::LIMITS.fetch('LONG_MIN') - 1})).to eq(0)"
+    refuses "an overflowing index in a condition with an empty branch", :at,
+            "if [].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0) > 0\nend\n" \
+            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
+    refuses "an overflowing index in an elsif condition", :at,
+            "if xs.empty?\nelsif [].fetch(#{RbConfig::LIMITS.fetch('LONG_MIN') - 1}, 0) > 0\nend\n" \
+            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
+    proves "a condition whose index an outer condition bounds", :at,
+           "if index >= -100 && index <= 100\nif [].fetch(index, 0) > 0\nend\nend\n" \
+           "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
     refuses "overflow in a map even when only its length matters", :at,
             "expect(xs.map { |i| subject.at([], i) }.length).to eq(xs.length)"
     proves "the first element for index 0", :at, "expect(subject.at([7] + xs, 0)).to eq(7)"

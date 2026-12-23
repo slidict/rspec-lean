@@ -11,6 +11,11 @@ module RSpecLean
       # The checks below iterate with this captured Array#all?, never the current
       # one: a replaced Array#all? that always answers true would pass every check.
       ALL = Array.instance_method(:all?)
+      # With YJIT, MRI defines these iterations in <internal:array>, and filter is
+      # select's alias. Such a definition passes only while it is the one seen when
+      # this file loaded.
+      JIT_ARRAY = %i[map select filter].to_h { |name| [name, Array.instance_method(name)] }.freeze
+      SAME = UnboundMethod.instance_method(:==)
 
       module_function
 
@@ -48,8 +53,15 @@ module RSpecLean
       def builtins?(type, owner, names)
         every?(names) do |name|
           method = Module.instance_method(:public_instance_method).bind_call(type, name)
-          method.owner.equal?(owner) && method.original_name == name && native?(method)
+          method.owner.equal?(owner) &&
+            ((method.original_name == name && native?(method)) || jit_array?(type, name, method))
         end
+      end
+
+      def jit_array?(type, name, method)
+        loaded = JIT_ARRAY[name]
+        type.equal?(Array) && loaded && loaded.source_location&.first == "<internal:array>" &&
+          SAME.bind_call(method, loaded)
       end
 
       # MRI also exposes certain numeric primitives as VM delegates to C.

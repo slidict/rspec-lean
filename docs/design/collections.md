@@ -72,7 +72,9 @@ against Ruby by `spec/ruby_semantics_spec.rb`), a proof text in
   without introducing `nil`.
 - Ruby raises `RangeError` before lookup when a `fetch` index does not fit a
   signed C `long`. The prover requires a separate proof of the bounds at each
-  use, including calls inside guards and blocks. For example, on an empty
+  use, including calls inside guards and blocks. Every `if` and `elsif`
+  condition is checked under the conditions that lead to it, even when its
+  branch asserts nothing. For example, on an empty
   array the default is guaranteed for `-100 <= i && i <= 100`. The same claim
   for every Integer is invalid. The prover checks every element of an
   iteration and every proof binding, so it may reject safe code that relies

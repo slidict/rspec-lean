@@ -71,7 +71,7 @@ module RSpecLean
 
       def expressions
         [@theorem.target.body, *@theorem.bindings.map(&:value),
-         *@theorem.obligations.flat_map { |item| [item.claim, item.guard] }].compact
+         *@theorem.obligations.flat_map { |item| [item.claim, item.guard] }, *@theorem.conditions].compact
       end
 
       # Whether expr or any expression inside it satisfies the block.
