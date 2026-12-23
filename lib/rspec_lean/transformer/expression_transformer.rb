@@ -61,7 +61,13 @@ module RSpecLean
     module TargetCalls
       private
 
+      # Ruby evaluates `recv.m = v` and `recv[k] = v` to v, not to the method result.
+      def assignment_call?(node)
+        node.name.end_with?("=") && !%i[== != <= >= ===].include?(node.name)
+      end
+
       def target_call(node, args)
+        reject_node(node) if assignment_call?(node)
         values = ordered_call_arguments(node, args)
         reject_node(node) unless values.map(&:type) == @target.parameters.map(&:type)
         IR::Call.new(node.name, values, @target.body.type, location(node))

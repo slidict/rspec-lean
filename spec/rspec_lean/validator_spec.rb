@@ -530,3 +530,39 @@ RSpec.describe RSpecLean::Analyzer::Validator, "singleton ordering and separatio
     end
   end
 end
+
+# Assignment-style methods whose call expressions evaluate to the assigned value in Ruby.
+class SetterService
+  def level=(value)
+    value + 1
+  end
+
+  def self.level=(value)
+    value + 1
+  end
+
+  def self.[]=(key, value)
+    key + value
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator, "assignment calls" do
+  include SingletonProofHelper
+  include ProofExamples
+
+  it "rejects proofs that call a setter or index assignment target" do
+    {
+      ".level=" => ["value", "expect(described_class.level = value).to eq(value + 1)", { value: Integer }],
+      ".[]=" => ["key, value", "expect(described_class[key] = value).to eq(key + value)",
+                 { key: Integer, value: Integer }]
+    }.each do |label, (names, body, params)|
+      decls = params.keys.map { |key| "#{key}: Integer" }.join(", ")
+      src = "prove '#{label}', #{decls} do |#{names}|\n#{body}\nend"
+      expect { validate_source(src, target: SetterService, name: label.delete_prefix(".").to_sym, params:) }
+        .to raise_error(RSpecLean::SpecificationError)
+    end
+    src = "prove :level=, value: Integer do |value|\nexpect(subject.level = value).to eq(value + 1)\nend"
+    expect { validate(src, :level=, { value: Integer }, :rspec, SetterService) }
+      .to raise_error(RSpecLean::SpecificationError)
+  end
+end

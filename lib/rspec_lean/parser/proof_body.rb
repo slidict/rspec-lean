@@ -8,7 +8,13 @@ module RSpecLean
     module CallArguments
       private
 
+      # Ruby evaluates `recv.m = v` and `recv[k] = v` to v, not to the method result.
+      def assignment_call?(node)
+        node.name.end_with?("=") && !%i[== != <= >= ===].include?(node.name)
+      end
+
       def validate_call_arguments(node, args)
+        unsupported(node) if assignment_call?(node)
         return validate_positional_arguments(node, args) if @keyword_names.empty?
 
         keyword_hash = args.last
