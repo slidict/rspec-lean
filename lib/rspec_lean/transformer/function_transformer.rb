@@ -2,7 +2,7 @@
 
 module RSpecLean
   module Transformer
-    # Translate a positional instance definition under the declared signature.
+    # Translate a pure instance, class, or module method definition under the declared signature.
     class FunctionTransformer
       include Located
 
@@ -12,26 +12,41 @@ module RSpecLean
 
       def transform(node, spec)
         located(node) do
-          reject_node(node) if node.receiver || node.name != spec.method_name
+          reject_node(node) unless valid_definition?(node, spec)
           params = parameters(node, spec)
           scope = params.to_h { |param| [param.name, param.type] }
           body = ExpressionTransformer.new(@path, scope).sequence(node.body, node)
-          IR::Function.new(node.name, params, body, location(node))
+          IR::Function.new(node.name, params, body, location(node), spec.kind)
         end
       end
 
       private
 
+      def valid_definition?(node, spec)
+        return false unless node.name == spec.method_name
+        return node.receiver.nil? if spec.instance?
+
+        node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+      end
+
       def parameters(node, spec)
         args = node.parameters&.compact_child_nodes || []
-        reject_node(node) unless args.all?(Prism::RequiredParameterNode) && args.map(&:name) == spec.parameters.keys
+        unless args.all? { |arg| supported_parameter?(arg) } && args.map(&:name) == spec.parameters.keys
+          reject_node(node)
+        end
         typed_parameters(args, spec)
+      end
+
+      def supported_parameter?(arg)
+        arg.is_a?(Prism::RequiredParameterNode) || arg.is_a?(Prism::RequiredKeywordParameterNode)
       end
 
       def typed_parameters(args, spec)
         args.map do |arg|
-          type = IR::INPUTS.fetch(spec.parameters.fetch(arg.name)) { reject_node(arg) }
-          IR::Parameter.new(arg.name, type, location(arg))
+          type = IR.type_for(spec.parameters.fetch(arg.name))
+          reject_node(arg) if type.is_a?(IR::Unsupported)
+          kind = arg.is_a?(Prism::RequiredKeywordParameterNode) ? :keyword : :positional
+          IR::Parameter.new(arg.name, type, location(arg), kind)
         end
       end
     end

@@ -17,7 +17,12 @@ module RSpecLean
       end
     end
 
-    UNARY = { :-@ => INTEGER, abs: INTEGER, :! => BOOLEAN }.freeze
+    # The type each unary operator returns. The array operators take an Array.
+    UNARY = {
+      :-@ => INTEGER, abs: INTEGER, :! => BOOLEAN,
+      length: INTEGER, sum: INTEGER, empty?: BOOLEAN, reverse: INTEGER_ARRAY
+    }.freeze
+    ARRAY_UNARY = %i[length sum empty? reverse].freeze
     ARITHMETIC = %i[+ - *].freeze
     COMPARISONS = %i[== != < <= > >=].freeze
     LOGICAL = %i[&& ||].freeze
@@ -31,7 +36,7 @@ module RSpecLean
 
       def validate
         check(UNARY.key?(operator), "unsupported unary operator")
-        operand(argument, type)
+        operand(argument, ARRAY_UNARY.include?(operator) ? INTEGER_ARRAY : type)
       end
     end
 
@@ -43,6 +48,7 @@ module RSpecLean
         super
       end
 
+      # `+` keeps its operand type: Integers add, and Strings and Integer arrays concatenate.
       def type = ARITHMETIC.include?(operator) ? left.type : BOOLEAN
 
       def validate
@@ -59,7 +65,7 @@ module RSpecLean
       def value_operation?(type)
         return RESULTS.include?(type) if %i[== !=].include?(operator)
 
-        operator == :+ && type == STRING
+        operator == :+ && [STRING, INTEGER_ARRAY].include?(type)
       end
     end
 

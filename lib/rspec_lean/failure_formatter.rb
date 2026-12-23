@@ -6,11 +6,15 @@ module RSpecLean
     module_function
 
     def format(spec, result)
-      label = "#{spec.target}##{spec.method_name}"
-      return error_message(label, result) if result.error?
+      name = label(spec)
+      return error_message(name, result) if result.error?
 
-      prefix, detail = failure_parts(label, result)
+      prefix, detail = failure_parts(name, result)
       present?(detail) ? "#{prefix}: #{detail}" : prefix
+    end
+
+    def label(spec)
+      spec.respond_to?(:label) ? spec.label : "#{spec.target}##{spec.method_name}"
     end
 
     def failure_parts(label, result)

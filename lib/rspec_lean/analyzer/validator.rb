@@ -16,15 +16,18 @@ module RSpecLean
                  allow allow_any_instance_of receive receive_messages stub stub_chain].freeze
       DEFINERS = %i[define_method define_singleton_method alias_method attr_reader attr_accessor].freeze
 
-      def proof(spec)
+      def proof(spec, target = nil)
         check_environment
         @spec = spec
-        parse(spec.location.last, method_parameters: spec.parameters.keys, target_name: spec.target.name)
+        keywords = target ? target.parameters.select(&:keyword?).map(&:name) : []
+        target_name = Module.instance_method(:name).bind_call(spec.target)
+        parse(spec.location.last, method_parameters: spec.parameters.keys, target_name:, kind: spec.kind,
+                                  keyword_parameters: keywords)
       end
 
       private
 
-      def validate_body(block, name, target, parameters)
+      def validate_body(block, name, target, parameters, **)
         check_setup(@root)
         super
       end
@@ -116,16 +119,27 @@ module RSpecLean
       end
 
       def declaration(call)
-        name, types, target = super
-        unsupported(call) unless SYNTAX[@spec.syntax] == call.name && name == @spec.method_name
-        unsupported(call) if target && !matches_target?(target)
-        unsupported(call) unless types.all? { |key, path| declared_type?(key, path) }
-        [name, types, target]
+        name, types, target, kind = super
+        unsupported(call) unless matching_declaration?(call, name, target, kind)
+        unsupported(call) unless types.all? { |key, type| matches_type?(type, @spec.parameters[key]) }
+        [name, types, target, kind]
       end
 
-      def declared_type?(key, path)
-        type = resolve_path(path)
-        IR::INPUTS.key?(type) && BasicObject.instance_method(:equal?).bind_call(type, @spec.parameters[key])
+      def matching_declaration?(call, name, target, kind)
+        SYNTAX[@spec.syntax] == call.name && name == @spec.method_name && kind == @spec.kind &&
+          (!target || matches_target?(target))
+      end
+
+      # Integer, String or RSpecLean::Boolean, or [Integer] for an Array of Integers.
+      def matches_type?(reference, declared)
+        array = reference.is_a?(Array)
+        return false unless array == declared.is_a?(Array)
+
+        element = resolve_path(array ? reference.first : reference)
+        same = BasicObject.instance_method(:equal?)
+        return same.bind_call(element, Integer) if array
+
+        IR::INPUTS.key?(element) && same.bind_call(element, declared)
       end
     end
 
@@ -190,12 +204,13 @@ module RSpecLean
         @used = @scope.dup
         @bindings = []
         @obligations = []
+        @conditions = []
       end
 
       def transform(body)
         statements(body, nil)
         located(body) do
-          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body))
+          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body), @conditions)
         end
       end
 
@@ -232,6 +247,7 @@ module RSpecLean
       def branch(node, guard)
         condition = expression(node.predicate)
         negative = IR::Unary.new(:!, condition, location(node))
+        @conditions << combine(guard, condition)
         outer = @scope
         @scope = outer.dup
         statements(node.statements, combine(guard, condition))
@@ -274,9 +290,9 @@ module RSpecLean
     class Validator
       def validate(spec)
         path, line = spec.location
-        check_environment(spec.target)
+        check_environment(spec)
         target = function(spec)
-        proof = declaration(spec, path)
+        proof = declaration(spec, path, target)
         theorem = ProofTransformer.new(spec, target).transform(proof.body)
         TypeChecker.new.check(theorem, spec)
       rescue SpecificationError => e
@@ -287,26 +303,40 @@ module RSpecLean
 
       private
 
-      def declaration(spec, path)
+      def declaration(spec, path, target)
         document = Source::SourceReader.read(path)
-        DeclarationParser.new(document.text, path).proof(spec)
+        DeclarationParser.new(document.text, path).proof(spec, target)
       end
 
-      def check_environment(klass)
+      def check_environment(spec)
         raise SpecificationError, "unsupported core method replacement" unless CoreMethods.intact?
 
-        raise SpecificationError, "expected a named class" unless klass.is_a?(Class) && klass.name
+        spec.singleton? ? check_singleton_target(spec.target) : check_instance_target(spec.target)
+      end
+
+      def check_instance_target(klass)
+        raise SpecificationError, "expected a named class" unless klass.is_a?(Class) && target_name(klass)
         return if klass.instance_method(:initialize).owner == BasicObject && klass.method(:new).owner == Class
 
         raise SpecificationError, "unsupported initialization"
       end
 
+      def check_singleton_target(target)
+        return if target.is_a?(Module) && target_name(target)
+
+        raise SpecificationError, "expected a named class or module"
+      end
+
+      def target_name(target)
+        Module.instance_method(:name).bind_call(target)
+      end
+
       def function(spec)
-        path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name)
+        path, line = Source::MethodResolver.new.resolve(spec.target, spec.method_name, kind: spec.kind)
         document = Source::SourceReader.read(path)
         parser = ImplementationParser.new(document.text, path)
         parser.check_environment
-        node = parser.parse(line, spec.method_name)
+        node = parser.parse(line, spec.method_name, kind: spec.kind)
         Transformer::FunctionTransformer.new(path).transform(node, spec)
       end
     end

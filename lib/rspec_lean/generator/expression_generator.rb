@@ -8,7 +8,7 @@ module RSpecLean
     module Values
       TYPES = { integer: "Int", boolean: "Bool", string: "(List Nat)", nil: "(Option Unit)",
                 optional_integer: "(Option Int)", optional_boolean: "(Option Bool)",
-                optional_string: "(Option (List Nat))" }.freeze
+                optional_string: "(Option (List Nat))", integer_array: "List Int" }.freeze
 
       def self.codepoints(text)
         "[#{text.codepoints.join(', ')}]"
@@ -35,9 +35,15 @@ module RSpecLean
     class ExpressionGenerator
       include Values
 
-      OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && ||].zip(
-        %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr]
+      OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && || length sum empty? reverse].zip(
+        %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr
+           arrayLength arraySum arrayEmpty arrayReverse]
       ).to_h.freeze
+      # Integer operators that mean something else on Arrays.
+      ARRAY_OPERATORS = { :+ => "arrayConcat", :== => "arrayEqual", :!= => "arrayUnequal" }.freeze
+      SENDS = { include?: "arrayInclude", fetch: "arrayFetch" }.freeze
+      ITERATIONS = { map: "arrayMap", select: "arraySelect", reject: "arrayReject", count: "arrayCount",
+                     any?: "arrayAny", all?: "arrayAll" }.freeze
 
       def self.identifier(target)
         raw = target.name.to_s.b
@@ -81,6 +87,15 @@ module RSpecLean
         when IR::Let then local(node, names)
         when IR::Conditional then conditional(node, names)
         when IR::Unary, IR::Binary then operation(node, names)
+        else render_array(node, names)
+        end
+      end
+
+      def render_array(node, names)
+        case node
+        when IR::ArrayLiteral then "([#{node.elements.map { |element| render(element, names) }.join(', ')}] : List Int)"
+        when IR::Send then send_call(node, names)
+        when IR::Iteration then iteration(node, names)
         else raise SpecificationError, "unsupported IR expression"
         end
       end
@@ -91,8 +106,20 @@ module RSpecLean
         lift(node) { render(node.argument, names) }
       end
 
+      def send_call(node, names)
+        args = [node.receiver, *node.arguments].map { |part| render(part, names) }
+        "(RSpecLean.Ruby.#{SENDS.fetch(node.name)} #{args.join(' ')})"
+      end
+
+      def iteration(node, names)
+        name = "l#{@next_local}"
+        @next_local += 1
+        body = render(node.body, names.merge(node.parameter => name))
+        "(RSpecLean.Ruby.#{ITERATIONS.fetch(node.name)} #{render(node.receiver, names)} (fun #{name} => #{body}))"
+      end
+
       def operation(node, names)
-        op = OPERATORS.fetch(node.operator) { raise SpecificationError, "unsupported operator" }
+        op = operator_name(node)
         if node.is_a?(IR::Unary)
           "(RSpecLean.Ruby.#{op} #{render(node.argument, names)})"
         else
@@ -101,6 +128,12 @@ module RSpecLean
           right = "(fun _ => #{right})" if IR::LOGICAL.include?(node.operator)
           "(RSpecLean.Ruby.#{op} #{render(node.left, names)} #{right})"
         end
+      end
+
+      def operator_name(node)
+        array = node.is_a?(IR::Binary) && node.left.type == IR::INTEGER_ARRAY
+        (array && ARRAY_OPERATORS[node.operator]) ||
+          OPERATORS.fetch(node.operator) { raise SpecificationError, "unsupported operator" }
       end
 
       def application(node, names)

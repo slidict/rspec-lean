@@ -30,15 +30,23 @@ module RSpecLean
       end
     end
 
-    Theorem = Data.define(:target, :parameters, :bindings, :obligations, :location) do
+    # Conditions are the proof's branch conditions, each joined to its enclosing
+    # guard. Ruby evaluates them even when their branches assert nothing.
+    Theorem = Data.define(:target, :parameters, :bindings, :obligations, :location, :conditions) do
       include Signature
+
+      def initialize(conditions: [], **fields)
+        super
+      end
 
       def validate
         check(target.is_a?(Function), "expected a target function")
         check_list(bindings, Binding)
         check_list(obligations, Obligation)
         check(!obligations.empty?, "expected at least one obligation")
-        check_obligations(binding_scope)
+        scope = binding_scope
+        check_obligations(scope)
+        check_conditions(scope)
       end
 
       private
@@ -57,6 +65,13 @@ module RSpecLean
         obligations.each do |obligation|
           obligation.guard&.check_scope(scope, target)
           obligation.claim.check_scope(scope, target)
+        end
+      end
+
+      def check_conditions(scope)
+        conditions.each do |condition|
+          check(condition.is_a?(Expression) && condition.type == BOOLEAN, "expected a boolean condition")
+          condition.check_scope(scope, target)
         end
       end
     end

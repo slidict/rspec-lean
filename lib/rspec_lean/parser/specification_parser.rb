@@ -13,21 +13,27 @@ module RSpecLean
 
       Proof = Data.define(:method_name, :parameters, :block_parameters, :body)
 
-      def parse(line, method_parameters:, target_name: nil)
+      def parse(line, method_parameters:, target_name: nil, kind: :instance, keyword_parameters: [])
         call = unique(line, "proof block") { |node| declaration?(node, line) }
         @proof_call = call
-        name, types, target = declaration(call)
-        names = block_names(call.block)
-        unless types.keys == names && names == method_parameters
-          raise SpecificationError, "#{@path}:#{line}: declared, block and method parameters must match in order"
-        end
-
+        @kind = kind
+        @keyword_names = keyword_parameters
+        name, types, target, declared_kind = declaration(call)
+        unsupported(call) unless declared_kind == kind
+        names = verified_names(call, types, method_parameters, line)
         reject_custom_subject(call) if rspec?
         validate_body(call.block, name, target || target_name, names)
         Proof.new(name, types, names, call.block.body)
       end
 
       private
+
+      def verified_names(call, types, method_parameters, line)
+        names = block_names(call.block)
+        return names if types.keys == names && names == method_parameters
+
+        raise SpecificationError, "#{@path}:#{line}: declared, block and method parameters must match in order"
+      end
 
       def declaration?(node, line)
         node.is_a?(Prism::CallNode) && %i[prove assert_proof].include?(node.name) &&
@@ -38,10 +44,30 @@ module RSpecLean
         unsupported(call) if call.receiver
         args = arguments(call).dup
         target = target_node(args.shift || call) unless rspec?
-        name = symbol(args.shift || call)
+        name, kind = method_selector(args.shift || call)
         types = parameters(args)
         args.each { |tag| call.name == :prove ? symbol(tag) : unsupported(tag) }
-        [name, types, target]
+        [name, types, target, kind]
+      end
+
+      def method_selector(node)
+        case node
+        when Prism::SymbolNode then symbol_selector(node)
+        when Prism::StringNode then string_selector(node)
+        else unsupported(node)
+        end
+      end
+
+      def symbol_selector(node)
+        name = node.unescaped.to_sym
+        unsupported(node) if name.empty? || name.start_with?(".")
+        [name, :instance]
+      end
+
+      def string_selector(node)
+        raw = node.unescaped
+        unsupported(node) unless raw.start_with?(".") && raw.bytesize > 1 && !raw.match?(/\s/)
+        [raw.delete_prefix(".").to_sym, :singleton]
       end
 
       def target_node(node)
@@ -56,8 +82,16 @@ module RSpecLean
           unsupported(pair) unless pair.is_a?(Prism::AssocNode)
           key = symbol(pair.key)
           unsupported(pair) if types.key?(key)
-          types[key] = constant(pair.value)
+          types[key] = type_reference(pair.value)
         end
+      end
+
+      # A constant, or `[Constant]` for an Array of it as a one-element list.
+      def type_reference(node)
+        return constant(node) unless node.is_a?(Prism::ArrayNode)
+
+        unsupported(node) unless node.elements.one? && node.opening_loc
+        [constant(node.elements.first)]
       end
 
       def symbol(node)

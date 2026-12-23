@@ -22,9 +22,9 @@ the shared engine once, from whichever gem comes first on the load path, and an
 adapter whose version differs raises `RSpecLean::Error` when it loads.
 
 **Status: early development.** The engine proves methods over integers,
-UTF-8 strings and booleans, including guarded returns and optional results.
-See the [supported Ruby subset](docs/design/api.md#supported-ruby-subset).
-The API may still change.
+UTF-8 strings, booleans and arrays of integers, including guarded returns and
+optional results. See the [supported Ruby subset](docs/design/api.md#supported-ruby-subset)
+and [Arrays of Integers](docs/design/collections.md). The API may still change.
 
 See [Calculator examples](examples/README.md) for example tests and proofs of the same Ruby class side by side.
 

@@ -29,12 +29,15 @@ module RSpecLean
 
     INTEGER = :integer
     BOOLEAN = :boolean
+    # An Array whose elements are all Integers. Other element types are unsupported.
+    INTEGER_ARRAY = :integer_array
 
     STRING = :string
     NIL_TYPE = :nil
+    # Classes declared for scalar parameters. An Integer array is declared as [Integer].
     INPUTS = { Integer => INTEGER, String => STRING, Boolean => BOOLEAN }.compare_by_identity.freeze
     OPTIONAL = { INTEGER => :optional_integer, STRING => :optional_string, BOOLEAN => :optional_boolean }.freeze
-    RESULTS = [*INPUTS.values, NIL_TYPE, *OPTIONAL.values].freeze
+    RESULTS = [*INPUTS.values, INTEGER_ARRAY, NIL_TYPE, *OPTIONAL.values].freeze
 
     Unsupported = Data.define(:ruby_class) do
       include ValidatedCopy
@@ -48,7 +51,11 @@ module RSpecLean
       end
     end
 
+    # `klass` is a Class, or a one-element Array holding the element Class.
     def self.type_for(klass)
+      return INTEGER_ARRAY if klass.is_a?(Array) && klass.size == 1 && Integer.equal?(klass.first)
+      return Unsupported.new(Array) if klass.is_a?(Array)
+
       INPUTS.fetch(klass) { Unsupported.new(klass) }
     end
 
@@ -99,12 +106,27 @@ module RSpecLean
       end
     end
 
-    Parameter = Data.define(:name, :type, :location) do
+    PARAMETER_KINDS = %i[positional keyword].freeze
+
+    Parameter = Data.define(:name, :type, :location, :kind) do
       include Node
+
+      def initialize(kind: :positional, **fields)
+        super(**fields, kind:)
+      end
 
       def validate
         check_name(name)
         check_type(type)
+        check(PARAMETER_KINDS.include?(kind), "invalid parameter kind")
+      end
+
+      def keyword?
+        kind == :keyword
+      end
+
+      def positional?
+        kind == :positional
       end
     end
   end

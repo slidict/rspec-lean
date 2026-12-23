@@ -24,11 +24,14 @@ module RSpecLean
 
       def check_signature(theorem, spec, loc)
         target = theorem.target
-        expected = spec.parameters.transform_values { |klass| IR.type_for(klass) }.to_a
-        actual = signature(target)
-        return if target.name == spec.method_name && actual == expected && theorem.parameters == target.parameters
+        return if matching_target?(target, spec) && theorem.parameters == target.parameters
 
         raise SpecificationError, "#{loc.file}:#{loc.line}: inconsistent signature"
+      end
+
+      def matching_target?(target, spec)
+        expected = spec.parameters.transform_values { |klass| IR.type_for(klass) }.to_a
+        target.name == spec.method_name && target.kind == spec.kind && signature(target) == expected
       end
     end
   end

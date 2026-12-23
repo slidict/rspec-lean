@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "array_expressions"
+
 module RSpecLean
   module Transformer
     # Attach the innermost source position to IR validation errors.
@@ -23,12 +25,14 @@ module RSpecLean
       end
     end
 
-    # Match stateless instance syntax without resolving constants.
+    # Match stateless instance and singleton syntax without resolving constants.
     module Receivers
       private
 
       def target_receiver?(node)
-        @target && node.name == @target.name && instance?(node.receiver)
+        return false unless @target && node.name == @target.name
+
+        @spec.singleton? ? singleton_receiver?(node.receiver) : instance?(node.receiver)
       end
 
       def plain_call?(node)
@@ -41,10 +45,10 @@ module RSpecLean
         return @spec.syntax == :rspec && node.name == :subject unless node.receiver
         return false unless node.name == :new
 
-        constructor?(node.receiver)
+        singleton_receiver?(node.receiver)
       end
 
-      def constructor?(node)
+      def singleton_receiver?(node)
         if node.is_a?(Prism::CallNode)
           @spec.syntax == :rspec && node.receiver.nil? && node.name == :described_class &&
             !node.arguments && plain_call?(node)
@@ -142,21 +146,89 @@ module RSpecLean
       end
     end
 
+    # Map call-site positional and keyword arguments into canonical IR parameter order.
+    module TargetCalls
+      private
+
+      # Ruby evaluates `recv.m = v` and `recv[k] = v` to v, not to the method result.
+      def assignment_call?(node)
+        node.name.end_with?("=") && !%i[== != <= >= ===].include?(node.name)
+      end
+
+      def target_call(node, args)
+        reject_node(node) if assignment_call?(node)
+        values = ordered_call_arguments(node, args)
+        reject_node(node) unless values.map(&:type) == @target.parameters.map(&:type)
+        IR::Call.new(node.name, values, @target.body.type, location(node))
+      end
+
+      def ordered_call_arguments(node, args)
+        positional_params, keyword_params = @target.parameters.partition(&:positional?)
+        return args.map { |arg| transform(arg) } if keyword_params.empty?
+
+        keyword_arguments(node, args, positional_params.size, keyword_params)
+      end
+
+      def keyword_arguments(node, args, positional_arity, keyword_params)
+        keyword_hash = args.last
+        reject_node(node) unless keyword_hash.is_a?(Prism::KeywordHashNode)
+        positional = args[0...-1]
+        reject_node(node) unless positional.size == positional_arity
+        keywords = extract_keywords(keyword_hash)
+        reject_node(node) unless matching_keywords?(keywords, keyword_params)
+        positional.map { |arg| transform(arg) } + keyword_params.map { |param| keywords.fetch(param.name) }
+      end
+
+      def matching_keywords?(keywords, keyword_params)
+        keywords.size == keyword_params.size && keyword_params.all? { |param| keywords.key?(param.name) }
+      end
+
+      def extract_keywords(hash)
+        hash.elements.each_with_object({}) do |pair, map|
+          key = keyword_name(pair, map)
+          map[key] = transform(keyword_value(pair))
+        end
+      end
+
+      def keyword_name(pair, map)
+        reject_node(pair) unless pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode)
+        key = pair.key.unescaped.to_sym
+        reject_node(pair) if map.key?(key)
+        key
+      end
+
+      def keyword_value(pair)
+        pair.value.is_a?(Prism::ImplicitNode) ? pair.value.value : pair.value
+      end
+    end
+
     # Only proof expressions have access to a target function.
     class ExpressionTransformer
       include Located
       include Receivers
       include Sequences
+      include TargetCalls
+      include ArrayExpressions
+
+      BINARY = (IR::ARITHMETIC + IR::COMPARISONS).freeze
 
       def initialize(path, scope, target: nil, spec: nil)
         @path = path
         @scope = scope
         @target = target
         @spec = spec
+        @block_depth = 0
       end
 
       def transform(node)
         located(node) { translate(node) }
+      end
+
+      protected
+
+      def single(body, node)
+        reject_node(node) unless body.is_a?(Prism::StatementsNode) && body.body.one?
+        transform(body.body.first)
       end
 
       private
@@ -183,7 +255,7 @@ module RSpecLean
         when Prism::ParenthesesNode then single(node.body, node)
         when Prism::IfNode then conditional(node)
         when Prism::AndNode, Prism::OrNode then logical(node)
-        when Prism::CallNode then operation(node)
+        when Prism::CallNode, Prism::ArrayNode then compound(node)
         else literal(node)
         end
       end
@@ -199,13 +271,9 @@ module RSpecLean
         end
       end
 
-      def single(body, node)
-        reject_node(node) unless body.is_a?(Prism::StatementsNode) && body.body.one?
-        transform(body.body.first)
-      end
-
+      # A local of an enclosing block is one scope further out for each level.
       def variable(node)
-        reject_node(node) unless node.depth.zero?
+        reject_node(node) if node.depth > @block_depth
         type = @scope.fetch(node.name) { raise SpecificationError, "unbound variable #{node.name}" }
         return type if type.is_a?(IR::Expression)
 
@@ -224,7 +292,13 @@ module RSpecLean
         IR::Conditional.new(transform(node.predicate), single(node.statements, node), alternative, location(node))
       end
 
+      def compound(node)
+        node.is_a?(Prism::ArrayNode) ? array(node) : operation(node)
+      end
+
       def operation(node)
+        return iteration(node) if node.block
+
         reject_node(node) unless node.receiver && plain_call?(node)
         args = node.arguments&.arguments || []
         return target_call(node, args) if target_receiver?(node)
@@ -233,21 +307,12 @@ module RSpecLean
       end
 
       def primitive(node, args)
-        op = node.name
+        op = ALIASES.fetch(node.name, node.name)
         left = transform(node.receiver)
-        if args.empty? && IR::UNARY.key?(op)
-          IR::Unary.new(op, left, location(node))
-        elsif args.one? && (IR::ARITHMETIC + IR::COMPARISONS).include?(op)
-          IR::Binary.new(op, left, transform(args.first), location(node))
-        else
-          reject_node(node)
-        end
-      end
+        return IR::Unary.new(op, left, location(node)) if args.empty? && IR::UNARY.key?(op)
+        return IR::Binary.new(op, left, transform(args.first), location(node)) if args.one? && BINARY.include?(op)
 
-      def target_call(node, args)
-        values = args.map { |arg| transform(arg) }
-        reject_node(node) unless values.map(&:type) == @target.parameters.map(&:type)
-        IR::Call.new(node.name, values, @target.body.type, location(node))
+        array_send(node, op, left, args)
       end
     end
   end

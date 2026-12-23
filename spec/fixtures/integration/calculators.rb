@@ -41,6 +41,58 @@ class EarlyReturnDistance
     a >= b ? a - b : b - a
   end
 end
+
+# Pure class methods (def self.m and class << self) with required keyword arguments.
+class ClassMethodCalculator
+  def self.shift(base, delta:)
+    base + delta
+  end
+
+  class << self
+    def difference(minuend:, subtrahend:)
+      minuend - subtrahend
+    end
+  end
+end
+
+# Pure module_function with a required keyword argument.
+module ModuleFunctionCalculator
+  module_function
+
+  def clamp_nonneg(value:)
+    value < 0 ? 0 : value # rubocop:disable Style/MinMaxComparison
+  end
+end
+
+# Used to verify that a wrong expectation on a keyword class method fails proof.
+class WrongKeywordCalculator
+  def self.difference(minuend:, subtrahend:)
+    minuend - subtrahend
+  end
+end
+# rubocop:enable Naming/MethodParameterName
+
+# rubocop:disable Naming/MethodParameterName
+
+# Arrays of Integers. Correct: map keeps the length and doubles the sum.
+class IntegrationList
+  def doubled(xs) = xs.map { |x| x * 2 }
+end
+
+# Triples instead of doubling.
+class TripledList
+  def doubled(xs) = xs.map { |x| x * 3 }
+end
+
+# Right for every non-empty array. Wrong only for the empty one.
+class EmptyTrapList
+  def total(xs) = xs.empty? ? 1 : xs.sum
+end
+
+# Mutates its argument, which is outside the supported subset.
+class DestructiveList
+  def doubled(xs) = xs.map! { |x| x * 2 }
+end
 # rubocop:enable Naming/MethodParameterName
 
 class Label

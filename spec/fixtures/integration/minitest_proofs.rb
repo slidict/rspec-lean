@@ -33,6 +33,56 @@ class IntegrationProofTest < Minitest::Test
     end
   end
 
+  def test_class_method_shift
+    assert_proof ClassMethodCalculator, ".shift", base: Integer, delta: Integer do |base, delta|
+      assert_equal(base + delta, ClassMethodCalculator.shift(base, delta:))
+    end
+  end
+
+  def test_eigenclass_difference
+    assert_proof ClassMethodCalculator, ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+      assert_equal(minuend - subtrahend, ClassMethodCalculator.difference(subtrahend:, minuend:))
+    end
+  end
+
+  def test_module_function_clamp_nonneg
+    assert_proof ModuleFunctionCalculator, ".clamp_nonneg", value: Integer do |value|
+      assert_operator(ModuleFunctionCalculator.clamp_nonneg(value:), :>=, 0)
+      assert_equal(value, ModuleFunctionCalculator.clamp_nonneg(value:)) if value >= 0
+    end
+  end
+
+  def test_wrong_keyword_expectation
+    assert_proof WrongKeywordCalculator, ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+      assert_equal(subtrahend - minuend, WrongKeywordCalculator.difference(minuend:, subtrahend:))
+    end
+  end
+
+  def test_list_doubled
+    assert_proof IntegrationList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.length, IntegrationList.new.doubled(xs).length)
+      assert_equal(xs.sum * 2, IntegrationList.new.doubled(xs).sum)
+    end
+  end
+
+  def test_list_tripled
+    assert_proof TripledList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.sum * 2, TripledList.new.doubled(xs).sum)
+    end
+  end
+
+  def test_list_empty_trap
+    assert_proof EmptyTrapList, :total, xs: [Integer] do |xs|
+      assert_equal(xs.sum, EmptyTrapList.new.total(xs))
+    end
+  end
+
+  def test_list_destructive
+    assert_proof DestructiveList, :doubled, xs: [Integer] do |xs|
+      assert_equal(xs.length, DestructiveList.new.doubled(xs).length)
+    end
+  end
+
   def test_ordinary
     assert_equal 2, IntegrationCalculator.new.distance(3, 5)
   end

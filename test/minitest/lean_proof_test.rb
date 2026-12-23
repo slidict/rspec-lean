@@ -53,6 +53,34 @@ class MinitestLeanProofTest < Minitest::Test
     assert_includes error.message, "Verification unproved for Label#flag"
   end
 
+  def test_proves_class_method_and_eigenclass_with_keyword_arguments
+    lean_or_skip
+    assert_proof ClassMethodCalculator, ".shift", base: Integer, delta: Integer do |base, delta|
+      assert_equal(base + delta, ClassMethodCalculator.shift(base, delta:))
+    end
+    assert_proof ClassMethodCalculator, ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+      assert_equal(minuend - subtrahend, ClassMethodCalculator.difference(subtrahend:, minuend:))
+    end
+  end
+
+  def test_proves_module_function_with_keyword_argument
+    lean_or_skip
+    assert_proof ModuleFunctionCalculator, ".clamp_nonneg", value: Integer do |value|
+      assert_operator(ModuleFunctionCalculator.clamp_nonneg(value:), :>=, 0)
+      assert_equal(value, ModuleFunctionCalculator.clamp_nonneg(value:)) if value >= 0
+    end
+  end
+
+  def test_does_not_prove_wrong_keyword_expectation
+    lean_or_skip
+    error = assert_raises(Minitest::Assertion) do
+      assert_proof WrongKeywordCalculator, ".difference", minuend: Integer, subtrahend: Integer do |minuend, subtrahend|
+        assert_equal(subtrahend - minuend, WrongKeywordCalculator.difference(minuend:, subtrahend:))
+      end
+    end
+    assert_includes error.message, "Verification unproved for WrongKeywordCalculator.difference"
+  end
+
   private
 
   def lean_or_skip

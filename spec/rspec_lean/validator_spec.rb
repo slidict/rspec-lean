@@ -119,6 +119,20 @@ RSpec.describe RSpecLean::Analyzer::Validator do
     expect(last.left).to eq(second.left)
     expect(last.right.argument).to eq(second.right)
   end
+
+  it "keeps every branch condition, even of a branch that asserts nothing" do
+    theorem = proof(:absolute, <<~SPEC)
+      if num > 0
+      elsif num == 0
+      end
+      expect(subject.absolute(num)).to eq(subject.absolute(num))
+    SPEC
+    first, second = theorem.conditions
+    expect(first.operator).to eq(:>)
+    expect(second.operator).to eq(:"&&")
+    expect(second.left.argument).to eq(first)
+    expect(second.right.operator).to eq(:==)
+  end
 end
 
 RSpec.describe RSpecLean::Analyzer::Validator do
@@ -212,6 +226,11 @@ RSpec.describe RSpecLean::Analyzer::TypeChecker do
     theorem = RSpecLean::IR::Theorem.new(function, [], [], [obligation], loc)
     spec = RSpecLean::Specification.new(SampleCalculator, :increment, {}, proc {}, :rspec, ["proof.rb", 1])
     expect { described_class.new.check(theorem, spec) }.to raise_error(RSpecLean::SpecificationError, /sample.rb:4:/)
+
+    singleton_spec = RSpecLean::Specification.new(SampleCalculator, :one, {}, proc {}, :rspec, ["proof.rb", 1],
+                                                  :singleton)
+    expect { described_class.new.check(theorem, singleton_spec) }
+      .to raise_error(RSpecLean::SpecificationError, /inconsistent signature/)
   end
 end
 
@@ -421,5 +440,155 @@ RSpec.describe RSpecLean::Analyzer::Validator, "value boundaries" do
      'expect("a".match?(/a/)).to be(true)', 'expect("a".present?).to be(true)'].each do |body|
       expect { proof(:increment, body) }.to raise_error(RSpecLean::SpecificationError)
     end
+  end
+end
+
+# Class with custom initialize, both instance and class methods, and keyword parameters.
+class DualMethodService
+  def initialize(seed)
+    @seed = seed
+  end
+
+  def add(left, right) = left + right
+
+  def self.add(left, right) = left - right
+  def self.shift(base, delta:) = base + delta
+
+  class << self
+    def subtract(minuend:, subtrahend:) = minuend - subtrahend
+    def stateful(num) = @count + num
+    def dynamic_self(num) = send(:add, num, num)
+  end
+end
+
+# Pure module_function examples covering all three declaration styles.
+module PureMathHelpers
+  def self.self_inc(value:) = value + 1
+
+  module_function def clamp_nonneg(value:) # rubocop:disable Style/AccessModifierDeclarations
+    value < 0 ? 0 : value # rubocop:disable Style/MinMaxComparison
+  end
+
+  def offset(base, delta:) = base + delta
+  module_function :offset
+
+  module_function
+
+  def positive?(value:) = value > 0
+end
+
+# Helper for validating inline singleton and keyword proof snippets.
+module SingletonProofHelper
+  def validate_source(text, target:, name:, params:, syntax: :rspec)
+    Tempfile.create do |file|
+      file.write(text)
+      file.flush
+      spec = RSpecLean::Specification.new(target, name, params, proc { raise }, syntax, [file.path, 1], :singleton)
+      described_class.new.validate(spec)
+    end
+  end
+
+  def validate_both(target, name, params, rspec_body, minitest_body)
+    names = params.keys
+    decls = names.map { |k| "#{k}: Integer" }.join(", ")
+    rspec_ir = validate_source("prove '.#{name}', #{decls} do |#{names.join(', ')}|\n#{rspec_body}\nend",
+                               target:, name:, params:, syntax: :rspec)
+    minitest_src = "assert_proof #{target.name}, '.#{name}', #{decls} do |#{names.join(', ')}|\n#{minitest_body}\nend"
+    minitest_ir = validate_source(minitest_src, target:, name:, params:, syntax: :minitest)
+    expect(rspec_ir).to eq(minitest_ir)
+    expect(rspec_ir.target).to be_singleton
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator, "class methods, module_function, and keywords" do
+  include SingletonProofHelper
+
+  it "validates def self.m, class << self, and all module_function forms identically in RSpec and Minitest" do
+    [
+      [DualMethodService, :shift, { base: Integer, delta: Integer },
+       "expect(described_class.shift(base, delta:)).to eq(base + delta)",
+       "assert_equal(base + delta, DualMethodService.shift(base, delta: delta))"],
+      [DualMethodService, :subtract, { minuend: Integer, subtrahend: Integer },
+       "expect(described_class.subtract(subtrahend:, minuend:)).to eq(minuend - subtrahend)",
+       "assert_equal(minuend - subtrahend, DualMethodService.subtract(subtrahend: subtrahend, minuend: minuend))"],
+      [PureMathHelpers, :self_inc, { value: Integer },
+       "expect(described_class.self_inc(value:)).to eq(value + 1)",
+       "assert_equal(value + 1, PureMathHelpers.self_inc(value: value))"],
+      [PureMathHelpers, :clamp_nonneg, { value: Integer },
+       "expect(described_class.clamp_nonneg(value:)).to be >= 0",
+       "assert_operator(PureMathHelpers.clamp_nonneg(value: value), :>=, 0)"],
+      [PureMathHelpers, :offset, { base: Integer, delta: Integer },
+       "expect(PureMathHelpers.offset(base, delta:)).to eq(base + delta)",
+       "assert_equal(base + delta, PureMathHelpers.offset(base, delta: delta))"],
+      [PureMathHelpers, :positive?, { value: Integer },
+       "expect(described_class.positive?(value:)).to eq(true) if value > 0",
+       "assert(PureMathHelpers.positive?(value: value)) if value > 0"]
+    ].each { |args| validate_both(*args) }
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator, "singleton ordering and separation" do
+  include SingletonProofHelper
+
+  it "maps reordered call-site keyword arguments into canonical parameter order" do
+    params = { minuend: Integer, subtrahend: Integer }
+    text = "prove '.subtract', minuend: Integer, subtrahend: Integer do |minuend, subtrahend|\n" \
+           "expect(described_class.subtract(subtrahend: minuend, minuend: subtrahend)).to eq(subtrahend - minuend)\nend"
+    theorem = validate_source(text, target: DualMethodService, name: :subtract, params:)
+    expect(theorem.target.parameters.map(&:kind)).to eq(%i[keyword keyword])
+    expect(theorem.obligations.first.claim.left.arguments.map(&:name)).to eq(%i[subtrahend minuend])
+  end
+
+  it "separates #add from .add and rejects stateful, dynamic, or misdirected singleton proofs" do
+    params = { left: Integer, right: Integer }
+    class_add = "prove '.add', left: Integer, right: Integer do |left, right|\n" \
+                "expect(described_class.add(left, right)).to eq(left - right)\nend"
+    expect(validate_source(class_add, target: DualMethodService, name: :add, params:).target.body.operator).to eq(:-)
+    [class_add.sub("described_class.add", "subject.add"),
+     "RSpec.describe PureMathHelpers do; #{class_add.tr("\n", '; ')}; end"].each do |src|
+      expect { validate_source(src, target: DualMethodService, name: :add, params:) }
+        .to raise_error(RSpecLean::SpecificationError)
+    end
+    %i[stateful dynamic_self].each do |bad|
+      src = "prove '.#{bad}', num: Integer do |num|\nexpect(described_class.#{bad}(num)).to eq(num)\nend"
+      expect { validate_source(src, target: DualMethodService, name: bad, params: { num: Integer }) }
+        .to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+end
+
+# Assignment-style methods whose call expressions evaluate to the assigned value in Ruby.
+class SetterService
+  def level=(value)
+    value + 1
+  end
+
+  def self.level=(value)
+    value + 1
+  end
+
+  def self.[]=(key, value)
+    key + value
+  end
+end
+
+RSpec.describe RSpecLean::Analyzer::Validator, "assignment calls" do
+  include SingletonProofHelper
+  include ProofExamples
+
+  it "rejects proofs that call a setter or index assignment target" do
+    {
+      ".level=" => ["value", "expect(described_class.level = value).to eq(value + 1)", { value: Integer }],
+      ".[]=" => ["key, value", "expect(described_class[key] = value).to eq(key + value)",
+                 { key: Integer, value: Integer }]
+    }.each do |label, (names, body, params)|
+      decls = params.keys.map { |key| "#{key}: Integer" }.join(", ")
+      src = "prove '#{label}', #{decls} do |#{names}|\n#{body}\nend"
+      expect { validate_source(src, target: SetterService, name: label.delete_prefix(".").to_sym, params:) }
+        .to raise_error(RSpecLean::SpecificationError)
+    end
+    src = "prove :level=, value: Integer do |value|\nexpect(subject.level = value).to eq(value + 1)\nend"
+    expect { validate(src, :level=, { value: Integer }, :rspec, SetterService) }
+      .to raise_error(RSpecLean::SpecificationError)
   end
 end
