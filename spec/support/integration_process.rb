@@ -22,13 +22,14 @@ module IntegrationProcess
     fixture = File.join(ARGV[0], "rspec_proofs.rb")
     lines = File.readlines(fixture)
     labels = %w[IntegrationCalculator#distance OffByOneCalculator#increment TrappedDistance#distance
-                EarlyReturnDistance#distance]
+                EarlyReturnDistance#distance IntegrationList#doubled TripledList#doubled EmptyTrapList#total
+                DestructiveList#doubled]
     results = labels.to_h do |label|
       name, method = label.split("#")
       target = Object.const_get(name)
       group = lines.index { |text| text.start_with?("RSpec.describe \#{name} do") }
       line = lines.each_index.find { |index| index > group && lines[index].include?("prove :\#{method},") } + 1
-      parameters = target.instance_method(method).parameters.to_h { |_, param| [param, Integer] }
+      parameters = target.instance_method(method).parameters.to_h { |_, param| [param, param == :xs ? [Integer] : Integer] }
       spec = RSpecLean::Specification.new(target:, method_name: method.to_sym, parameters:, body: proc {},
                                           syntax: :rspec, location: [fixture, line])
       result = RSpecLean.verify(spec)

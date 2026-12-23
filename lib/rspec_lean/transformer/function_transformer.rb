@@ -30,8 +30,9 @@ module RSpecLean
 
       def typed_parameters(args, spec)
         args.map do |arg|
-          reject_node(arg) unless spec.parameters.fetch(arg.name).equal?(Integer)
-          IR::Parameter.new(arg.name, IR::INTEGER, location(arg))
+          type = IR.type_for(spec.parameters.fetch(arg.name))
+          reject_node(arg) if type.is_a?(IR::Unsupported)
+          IR::Parameter.new(arg.name, type, location(arg))
         end
       end
     end

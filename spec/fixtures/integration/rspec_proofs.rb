@@ -38,3 +38,28 @@ RSpec.describe EarlyReturnDistance do
     expect(subject.distance(a, b)).to eq((a - b).abs)
   end
 end
+
+RSpec.describe IntegrationList do
+  prove :doubled, xs: [Integer] do |xs|
+    expect(subject.doubled(xs).length).to eq(xs.length)
+    expect(subject.doubled(xs).sum).to eq(xs.sum * 2)
+  end
+end
+
+RSpec.describe TripledList do
+  prove :doubled, xs: [Integer] do |xs|
+    expect(subject.doubled(xs).sum).to eq(xs.sum * 2)
+  end
+end
+
+RSpec.describe EmptyTrapList do
+  prove :total, xs: [Integer] do |xs|
+    expect(subject.total(xs)).to eq(xs.sum)
+  end
+end
+
+RSpec.describe DestructiveList do
+  prove :doubled, xs: [Integer] do |xs|
+    expect(subject.doubled(xs).length).to eq(xs.length)
+  end
+end

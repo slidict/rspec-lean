@@ -119,6 +119,20 @@ RSpec.describe RSpecLean::Analyzer::Validator do
     expect(last.left).to eq(second.left)
     expect(last.right.argument).to eq(second.right)
   end
+
+  it "keeps every branch condition, even of a branch that asserts nothing" do
+    theorem = proof(:absolute, <<~SPEC)
+      if num > 0
+      elsif num == 0
+      end
+      expect(subject.absolute(num)).to eq(subject.absolute(num))
+    SPEC
+    first, second = theorem.conditions
+    expect(first.operator).to eq(:>)
+    expect(second.operator).to eq(:"&&")
+    expect(second.left.argument).to eq(first)
+    expect(second.right.operator).to eq(:==)
+  end
 end
 
 RSpec.describe RSpecLean::Analyzer::Validator do

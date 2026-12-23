@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "expressions"
+require_relative "arrays"
 
 module RSpecLean
   module IR
