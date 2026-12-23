@@ -231,10 +231,14 @@ same expressions work in the method under test and in the proof block:
 | `[1, x]`, `[]` | Array literal of Integers (no splat) |
 | `xs.length`, `xs.size`, `xs.sum`, `xs.empty?`, `xs.reverse` | length, sum (0 when empty), emptiness, new reversed array |
 | `xs + ys`, `xs == ys`, `xs != ys` | concatenation and Array equality |
-| `xs.include?(x)`, `xs.fetch(i, default)` | membership; `fetch` follows Ruby: negative `i` counts from the end, any index outside the array gives `default` |
+| `xs.include?(x)`, `xs.fetch(i, default)` | membership and lookup. Negative `i` counts from the end. An index outside the array gives `default` only if it fits a signed C `long`. |
 | `xs.map { \|x\| e }` | new array of the results; `e` is an Integer expression |
 | `xs.select { \|x\| p }`, `xs.filter`, `xs.reject` | elements for which the Boolean `p` holds (or does not hold), order and duplicates kept |
 | `xs.count { \|x\| p }`, `xs.any? { \|x\| p }`, `xs.all? { \|x\| p }` | count; `any?` is false and `all?` true for the empty array |
+
+For `fetch`, the prover also checks that the index fits a signed C `long` on
+the Ruby host. Larger or smaller Integers raise `RangeError` even on `[]`.
+A guard such as `if i >= -100 && i <= 100` can establish the required bounds.
 
 A block takes exactly one plain parameter and holds one expression, which may
 read locals of the enclosing method or proof block. A block parameter shadows a
@@ -247,13 +251,13 @@ RSpec `subject` and Minitest `Class.new` are syntactic receivers for a stateless
 instance method. Verification creates no instance. Reject custom subjects,
 shared context imports, mocks, setup hooks, instance variables, dynamic dispatch
 and initialization logic. Literal `let` names unrelated to the receiver are allowed.
-Verification checks the owners and native implementations of Integer and Boolean
-operators, including inherited equality and negation. It rejects replacements.
+Verification checks the owners and native implementations of Array methods and
+Integer and Boolean operators, including inherited equality and negation. It rejects replacements.
 MRI may expose a native numeric operation through a VM delegate to C.
 Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of
-standard Ruby Integer semantics. Lean must check the prover's generated proofs offline
+standard Ruby Integer and Array semantics. Lean must check the prover's generated proofs offline
 without `sorry` or unverified axioms. A configured verifier is trusted to
 report its result honestly.
 

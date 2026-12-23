@@ -48,7 +48,7 @@ theorem distance_comm (a b : Int) : abs (sub a b) = abs (sub b a) := by
 theorem distance_nonneg (a b : Int) : ge (abs (sub a b)) 0 = true :=
   decide_eq_true (abs_nonneg _)
 
-/-! Arrays of Integers: Ruby `Array` operations whose result is defined for every input.
+/-! Arrays of Integers: Ruby `Array` operations on their supported domains.
 Iterations take the block as a function and never mutate the receiver. -/
 
 abbrev arrayLength (xs : List Int) : Int := xs.length
@@ -60,8 +60,9 @@ abbrev arrayEqual (xs ys : List Int) : Bool := decide (xs = ys)
 abbrev arrayUnequal (xs ys : List Int) : Bool := decide (xs ≠ ys)
 abbrev arrayInclude (xs : List Int) (x : Int) : Bool := decide (x ∈ xs)
 
-/-- `Array#fetch(index, default)`: a negative index counts from the end, and an
-index outside the array gives the default. -/
+/-- The value of `Array#fetch(index, default)` for a signed C `long` index.
+The prover separately checks that conversion to `long` succeeds. A negative
+index counts from the end, and an index outside the array gives the default. -/
 def arrayFetch (xs : List Int) (index default : Int) : Int :=
   let position := if index < 0 then index + xs.length else index
   if position < 0 then default else xs.getD position.toNat default

@@ -52,7 +52,7 @@ against Ruby by `spec/ruby_semantics_spec.rb`), a proof text in
 | `xs + ys` | `xs ++ ys` | Order kept, duplicates kept. |
 | `xs == ys`, `xs != ys` | `=`, `≠` | Same length, same elements in the same order. |
 | `xs.include?(x)` | `x ∈ xs` | `false` for `[]`. |
-| `xs.fetch(i, d)` | `rubyFetch xs i d` | `i < 0` counts from the end (`-1` is last); out of range either way gives `d`, also for `[]`. |
+| `xs.fetch(i, d)` | `rubyFetch xs i d` | `i < 0` counts from the end (`-1` is last); an index within signed C `long` bounds but outside the array gives `d`, also for `[]`. |
 | `xs.map { \|x\| e }` | `List.map (fun x => e) xs` | Order and duplicates kept. |
 | `xs.select`, `filter` | `List.filter (fun x => decide p) xs` | Order and duplicates kept. |
 | `xs.reject { \|x\| p }` | `List.filter (fun x => !decide p) xs` | |
@@ -70,7 +70,14 @@ against Ruby by `spec/ruby_semantics_spec.rb`), a proof text in
 - Operations whose Ruby result can be `nil` are left out (`xs[i]`, `first`,
   `last`, `min`, `max`, `find`). `fetch` with a default covers indexing
   without introducing `nil`.
-- Operations that raise for some arguments are left out (`first(-1)`,
+- Ruby raises `RangeError` before lookup when a `fetch` index does not fit a
+  signed C `long`. The prover requires a separate proof of the bounds at each
+  use, including calls inside guards and blocks. For example, on an empty
+  array the default is guaranteed for `-100 <= i && i <= 100`. The same claim
+  for every Integer is invalid. The prover checks every element of an
+  iteration and every proof binding, so it may reject safe code that relies
+  on early termination or conditional assignments.
+- Other operations that raise for some arguments are left out (`first(-1)`,
   `take(-1)`), because the model is total.
 - The verifier checks that `Array` methods used here, and Integer's, still have
   their core definitions, like it does for Integer operators.

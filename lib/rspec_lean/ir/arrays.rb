@@ -6,9 +6,9 @@ module RSpecLean
   module IR
     # Array methods with arguments: name => [argument types, result type].
     SENDS = {
-      include?: [[INTEGER], BOOLEAN],
-      fetch: [[INTEGER, INTEGER], INTEGER]
-    }.freeze
+      include?: [[INTEGER].freeze, BOOLEAN],
+      fetch: [[INTEGER, INTEGER].freeze, INTEGER]
+    }.transform_values(&:freeze).freeze
     # Array methods taking a block over one Integer element: name => [block result type, result type].
     ITERATIONS = {
       map: [INTEGER, INTEGER_ARRAY],
@@ -17,7 +17,7 @@ module RSpecLean
       count: [BOOLEAN, INTEGER],
       any?: [BOOLEAN, BOOLEAN],
       all?: [BOOLEAN, BOOLEAN]
-    }.freeze
+    }.transform_values(&:freeze).freeze
 
     # An Array literal such as [1, x]. The empty literal is an empty Integer array.
     ArrayLiteral = Data.define(:elements, :location) do

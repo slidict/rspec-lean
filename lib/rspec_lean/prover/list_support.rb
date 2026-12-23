@@ -29,14 +29,15 @@ module RSpecLean
       }.freeze
 
       # The block becomes a function of its parameter. A Boolean body is a Prop
-      # here, so predicates go through `decide`.
+      # here, so predicates go through `decide`. Bind the receiver outside each
+      # quantifier: in [x].any? { |x| ... }, the list refers to the outer x.
       ITERATIONS = {
         map: "(List.map (fun (%<v>s : Int) => %<body>s) %<list>s)",
         select: "(List.filter (fun (%<v>s : Int) => decide %<body>s) %<list>s)",
         reject: "(List.filter (fun (%<v>s : Int) => !decide %<body>s) %<list>s)",
         count: "(Int.ofNat (List.countP (fun (%<v>s : Int) => decide %<body>s) %<list>s))",
-        any?: "(∃ (%<v>s : Int), %<v>s ∈ %<list>s ∧ %<body>s)",
-        all?: "(∀ (%<v>s : Int), %<v>s ∈ %<list>s → %<body>s)"
+        any?: "(let items := %<list>s; ∃ (%<v>s : Int), %<v>s ∈ items ∧ %<body>s)",
+        all?: "(let items := %<list>s; ∀ (%<v>s : Int), %<v>s ∈ items → %<body>s)"
       }.freeze
 
       private
@@ -77,10 +78,8 @@ module RSpecLean
       def contains?(expr, &block)
         return true if yield(expr)
 
-        expr.to_h.each_value.any? do |child|
-          children = child.is_a?(Array) ? child : [child]
-          children.any? { |item| item.is_a?(IR::Expression) && contains?(item, &block) }
-        end
+        expr.each_child { |child| return true if contains?(child, &block) }
+        false
       end
 
       # A goal is over arrays when a parameter is an Array or any expression has an

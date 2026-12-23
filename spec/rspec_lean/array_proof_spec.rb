@@ -72,6 +72,12 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
            "expect(subject.all_negative(xs)).to eq(true) if xs.empty?"
     proves "all? of a concatenation", :all_negative,
            "expect(subject.all_negative(xs + [-1])).to eq(true) if xs.all? { |x| x < 0 }"
+    refuses "any? capturing the outer integer in the receiver", :literal,
+            "expect([num].any? { |num| num == 0 }).to eq(true)"
+    refuses "all? capturing the outer integer in the receiver", :literal,
+            "expect(![num].all? { |num| num == 0 }).to eq(true)"
+    proves "a quantifier shadowing an array parameter", :doubled,
+           "expect(xs.all? { |xs| xs == xs }).to eq(true)"
     refuses "any? for every array", :any_negative, "expect(subject.any_negative(xs)).to eq(true)"
     refuses "all? that fails an empty array", :all_negative, "expect(!subject.all_negative(xs)).to eq(true)"
   end
@@ -101,16 +107,28 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
   end
 
   describe "fetch with a default" do
-    proves "the default past the end", :at, "expect(subject.at(xs, index)).to eq(0) if index >= xs.length"
-    proves "the default before the start", :at, "expect(subject.at(xs, index)).to eq(0) if index < -xs.length"
-    proves "the default for every index of an empty array", :at, "expect(subject.at(xs, index)).to eq(0) if xs.empty?"
+    proves "the default past the end", :at,
+           "expect(subject.at(xs, index)).to eq(0) if index >= xs.length && index <= 100"
+    proves "the default before the start", :at,
+           "expect(subject.at(xs, index)).to eq(0) if index < -xs.length && index >= -100"
+    proves "the default for bounded indexes of an empty array", :at,
+           "expect(subject.at(xs, index)).to eq(0) if xs.empty? && index >= -100 && index <= 100"
+    refuses "an unrestricted index even on an empty array", :at, "expect(subject.at([], index)).to eq(0)"
+    refuses "an overflowing index in a proof block", :at,
+            "expect([].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)).to eq(0)"
+    refuses "an underflowing index in a call", :at,
+            "expect(subject.at([], #{RbConfig::LIMITS.fetch('LONG_MIN') - 1})).to eq(0)"
+    refuses "overflow in a map even when only its length matters", :at,
+            "expect(xs.map { |i| subject.at([], i) }.length).to eq(xs.length)"
     proves "the first element for index 0", :at, "expect(subject.at([7] + xs, 0)).to eq(7)"
     proves "the last of a single element by -1", :at, "expect(subject.at([7], -1)).to eq(7)"
     proves "the first of two elements by -2", :at, "expect(subject.at([7, 8], -2)).to eq(7)"
-    refuses "the default for every index at or above zero", :at, "expect(subject.at(xs, index)).to eq(0) if index >= 0"
-    refuses "the default for every negative index", :at, "expect(subject.at(xs, index)).to eq(0) if index < 0"
+    refuses "the default for every small nonnegative index", :at,
+            "expect(subject.at(xs, index)).to eq(0) if index >= 0 && index <= 100"
+    refuses "the default for every small negative index", :at,
+            "expect(subject.at(xs, index)).to eq(0) if index < 0 && index >= -100"
     refuses "a default for the last valid index", :at,
-            "expect(subject.at(xs, index)).to eq(0) if index == xs.length - 1"
+            "expect(subject.at(xs, index)).to eq(0) if index == xs.length - 1 && index <= 100"
   end
 
   describe "include? and literals" do
@@ -137,6 +155,18 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
     expect(result.status).to eq(:proved), result.inspect
     result = status(:doubled, "assert_equal(xs.sum * 3, SampleLists.new.doubled(xs).sum)", :minitest)
     expect(result.status).to eq(:unproved), result.inspect
+  end
+
+  it "checks both signed long limits and refuses overflow through Minitest" do
+    lower, upper = RbConfig::LIMITS.values_at("LONG_MIN", "LONG_MAX")
+    [lower, upper].each do |index|
+      expect([].fetch(index, 0)).to eq(0)
+      body = "assert_equal(0, SampleLists.new.at([], #{index}))"
+      expect(status(:at, body, :minitest).status).to eq(:proved)
+    end
+    expect { [].fetch(upper + 1, 0) }.to raise_error(RangeError)
+    body = "assert_equal(0, SampleLists.new.at([], #{upper} + 1))"
+    expect(status(:at, body, :minitest).status).to eq(:unproved)
   end
 
   # Finite agreement is evidence, not a proof of semantic preservation: it checks

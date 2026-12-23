@@ -2,6 +2,7 @@
 
 require_relative "../ir/theorem"
 require_relative "list_support"
+require_relative "fetch_bounds"
 require_relative "proof_spans"
 
 module RSpecLean
@@ -39,6 +40,7 @@ module RSpecLean
     # Encode names because IR symbols may contain arbitrary Ruby punctuation.
     class Strategy
       include ListSupport
+      include FetchBounds
       extend ProofSpans
 
       TYPES = { integer: "Int", boolean: "Prop", integer_array: "List Int" }.freeze
@@ -62,6 +64,7 @@ module RSpecLean
           #{QUIET if lists?}
           #{FETCH if fetch?}
           #{definition}
+          #{fetch_checks if fetch?}
           #{proofs}
         LEAN
       end

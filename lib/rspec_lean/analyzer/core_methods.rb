@@ -26,7 +26,9 @@ module RSpecLean
 
       # ALL was captured when this file loaded, so it may predate a later patch but
       # not an earlier one.
-      def iteration_intact? = ALL.owner.equal?(Array) && ALL.source_location.nil?
+      def iteration_intact?
+        ALL.owner.equal?(Array) && ALL.original_name == :all? && ALL.source_location.nil?
+      end
 
       def every?(items, &) = ALL.bind_call(items, &)
 

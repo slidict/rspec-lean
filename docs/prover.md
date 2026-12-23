@@ -23,7 +23,10 @@ parameter position. The mixed search covers only some combinations.
 
 Arrays of Integers are `List Int`. A goal over an array adds `simp` and
 `induction` on each array parameter to the tactics above, and the source
-defines Ruby's `fetch` when the theorem uses it. Each alternative must close
+defines Ruby's `fetch` when the theorem uses it. For each use of `fetch`,
+the strategy generates an additional proof that the index fits the host's
+signed C `long`, including indexes in the target at its actual arguments.
+These proofs require the same axiom audit as claims. Each alternative must close
 the goal, so a false claim still fails inside its generated proof. Guard
 witnesses for an array parameter come from three arrays (empty, one element,
 three elements with a zero), paired with 0, 1 and −1 the same way. See

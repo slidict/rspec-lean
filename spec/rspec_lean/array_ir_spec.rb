@@ -40,6 +40,19 @@ RSpec.describe RSpecLean::IR, "array types" do
     expect(ir.type_for([String]).ruby_class).to eq(Array)
   end
 
+  it "does not delegate the Integer identity check to the element class" do
+    other = Class.new
+    def other.equal?(_type) = true
+
+    expect(ir.type_for([other])).to be_a(ir::Unsupported)
+  end
+
+  it "keeps the signatures of validated expressions immutable" do
+    expect(ir::SENDS.values).to all(be_frozen)
+    expect(ir::SENDS.values.map(&:first)).to all(be_frozen)
+    expect(ir::ITERATIONS.values).to all(be_frozen)
+  end
+
   it "types every array operation" do
     expect(unary(:length, xs).type).to eq(:integer)
     expect(unary(:sum, xs).type).to eq(:integer)
@@ -82,6 +95,18 @@ RSpec.describe RSpecLean::IR, "array types" do
     expect(shadow.body.parameter).to eq(:n)
     expect { ir::Function.new(:f, [ir::Parameter.new(:xs, :integer_array)], iteration(:map, x, parameter: :y)) }
       .to raise_error(RSpecLean::SpecificationError, /unbound/)
+  end
+
+  it "checks scope and rejects calls inside array elements and arguments" do
+    missing = ir::Variable.new(:missing, :integer)
+    mistyped = ir::Variable.new(:xs, :integer)
+    recursive = ir::Call.new(:f, [xs, n], :integer)
+    [missing, mistyped, recursive].each do |item|
+      bodies = [ir::ArrayLiteral.new([item]), ir::Send.new(:include?, xs, [item]), ir::Send.new(:fetch, xs, [n, item])]
+      bodies.each do |body|
+        expect { ir::Function.new(:f, params, body) }.to raise_error(RSpecLean::SpecificationError)
+      end
+    end
   end
 
   it "compares nodes structurally" do
@@ -147,6 +172,26 @@ RSpec.describe RSpecLean::Prover::Strategy, "arrays" do
     expect(source(unary(:sum, xs))).not_to include("rubyFetch")
   end
 
+  it "keeps the receiver outside the scope of a shadowing quantifier" do
+    list = ir::ArrayLiteral.new([n])
+    %i[any? all?].each do |op|
+      lean = source(iteration(op, binary(:==, n, zero), receiver: list, parameter: :n))
+      expect(lean).to match(/let items := \(\[(\w+)\] : List Int\); [∃∀] \(\1 : Int\), \1 ∈ items/)
+    end
+  end
+
+  it "requires audited index bounds for calls, guards and bindings" do
+    fetch = ir::Send.new(:fetch, xs, [n, zero])
+    built = theorem(fetch)
+    guarded = built.obligations.first.with(guard: binary(:==, fetch, zero))
+    result = built.with(bindings: [ir::Binding.new(:value, fetch)], obligations: [guarded])
+    lean = described_class.new(result).source
+    expect(lean).to include("def subjectBounds", "#{RbConfig::LIMITS.fetch('LONG_MIN')} ≤ i",
+                            "i ≤ #{RbConfig::LIMITS.fetch('LONG_MAX')}")
+    expect(lean.scan(/^#print axioms (bounds\d+)$/).flatten).to eq(%w[bounds0 bounds1 bounds2])
+    expect(lean.lines.grep(/^theorem bounds2/).first).to include("→", "(subjectBounds ")
+  end
+
   it "keeps integer-only theorems on the original tactic text" do
     integer = RSpecLean::IR::Function.new(:f, [params.last], binary(:+, n, zero))
     call = ir::Call.new(:f, [n], :integer)
@@ -185,8 +230,15 @@ RSpec.describe RSpecLean::Dsl::Specification, "array types" do
     expect(spec.parameters[:a]).to eq([Integer])
   end
 
+  it "copies the array type even for directly constructed specifications" do
+    types = { xs: [Integer] }
+    spec = RSpecLean::Specification.new(Calculator, :example, types, proc {}, :rspec, [__FILE__, __LINE__])
+    types[:xs].clear
+    expect(spec.parameters[:xs]).to eq([Integer]).and be_frozen
+  end
+
   it "rejects other array shapes" do
-    [[], [Integer, Integer], [:integer], [[Integer]], [1]].each do |shape|
+    [[], [Integer, Integer], [Integer, nil], [Integer, false], [:integer], [[Integer]], [1]].each do |shape|
       expect { build(a: shape, b: Integer) }.to raise_error(RSpecLean::SpecificationError, /one-element Array/)
     end
   end
@@ -234,6 +286,10 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "arrays" do
   it "refuses an Array#all? that always answers true, replaced before or after loading" do
     expect(intact_after("class Array; def all?(*) = true; end")).to eq("false")
     expect(intact_after("", before_loading: "class Array; def all?(*) = true; end")).to eq("false")
+  end
+
+  it "refuses an alias of a native method captured as all? at load time" do
+    expect(intact_after("", before_loading: "class Array; alias_method :all?, :any?; end")).to eq("false")
   end
 
   it "refuses an aliased Array method" do

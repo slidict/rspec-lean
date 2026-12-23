@@ -9,8 +9,17 @@ module RSpecLean
       include Node
 
       def check_scope(scope, target)
-        to_h.each_value do |child|
-          child.check_scope(scope, target) if child.is_a?(Expression)
+        each_child { |child| child.check_scope(scope, target) }
+      end
+
+      # Array literals and method arguments store their children in lists.
+      def each_child(&block)
+        to_h.each_value do |field|
+          if field.is_a?(Array)
+            field.each(&block)
+          elsif field.is_a?(Expression)
+            yield field
+          end
         end
       end
 
@@ -148,5 +157,3 @@ module RSpecLean
     end
   end
 end
-
-require_relative "arrays"

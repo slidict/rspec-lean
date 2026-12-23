@@ -5,7 +5,8 @@ module RSpecLean
   Specification = Data.define(:target, :method_name, :parameters, :body, :syntax, :location) do
     def initialize(parameters:, location:, **attributes)
       file, line = location
-      super(**attributes, parameters: parameters.dup.freeze, location: [file.dup.freeze, line].freeze)
+      types = parameters.transform_values { |type| type.is_a?(Array) ? type.dup.freeze : type }
+      super(**attributes, parameters: types.freeze, location: [file.dup.freeze, line].freeze)
     end
 
     def ==(other)

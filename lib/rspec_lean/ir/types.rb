@@ -34,7 +34,7 @@ module RSpecLean
       include ValidatedCopy
 
       def initialize(ruby_class:)
-        unless ruby_class.is_a?(Class) && !ruby_class.equal?(Integer)
+        unless ruby_class.is_a?(Class) && !Integer.equal?(ruby_class)
           raise SpecificationError, "expected an unsupported Ruby class"
         end
 
@@ -44,8 +44,8 @@ module RSpecLean
 
     # `klass` is a Class, or a one-element Array holding the element Class.
     def self.type_for(klass)
-      return INTEGER if klass.equal?(Integer)
-      return INTEGER_ARRAY if klass.is_a?(Array) && klass.size == 1 && klass.first.equal?(Integer)
+      return INTEGER if Integer.equal?(klass)
+      return INTEGER_ARRAY if klass.is_a?(Array) && klass.size == 1 && Integer.equal?(klass.first)
 
       Unsupported.new(klass.is_a?(Array) ? Array : klass)
     end

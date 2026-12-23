@@ -13,7 +13,6 @@ module RSpecLean
         raise SpecificationError, "unknown proof syntax" unless %i[rspec minitest].include?(context[:syntax])
 
         check_signature("block", body.parameters, parameters.keys, %i[req opt])
-        parameters = parameters.transform_values { |type| type.is_a?(Array) ? type.dup.freeze : type }
         RSpecLean::Specification.new(target:, method_name:, parameters:, body:, **context)
       end
 
@@ -25,7 +24,7 @@ module RSpecLean
 
       # An element type in brackets, such as [Integer], declares an Array of it.
       def type?(type)
-        type.is_a?(Class) || (type.is_a?(Array) && type.one? && type.first.is_a?(Class))
+        type.is_a?(Class) || (type.is_a?(Array) && type.size == 1 && type.first.is_a?(Class))
       end
 
       def validate_method(target, name, names)

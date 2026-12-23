@@ -121,6 +121,13 @@ RSpec.describe RSpecLean::Analyzer::Validator, "arrays" do
       .to raise_error(RSpecLean::SpecificationError)
   end
 
+  it "compares the array shape in the source with the recorded declaration" do
+    scalar = "prove(:doubled, xs: Integer) { |xs| expect(subject.doubled(xs).length).to eq(xs.length) }"
+    array = "assert_proof(SampleLists, :literal, num: [Integer]) { |num| assert_equal(3, [num].length) }"
+    expect { validate(scalar, :doubled, { xs: [Integer] }, :rspec) }.to raise_error(RSpecLean::SpecificationError)
+    expect { validate(array, :literal, { num: Integer }, :minitest) }.to raise_error(RSpecLean::SpecificationError)
+  end
+
   it "reports the declared type of a mismatching signature" do
     expect { proof(:doubled, "expect(xs).to eq(xs)", types: { xs: Integer }) }
       .to raise_error(RSpecLean::SpecificationError)
