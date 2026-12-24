@@ -174,6 +174,54 @@ RSpec.describe RSpecLean::Prover::Runner, "proof evidence", :lean do
     end
   end
 
+  def guarded(parameters, guard, body: guard, bindings: [])
+    function = target.with(parameters:, body:)
+    ir::Theorem.new(function, parameters, bindings, [ir::Obligation.new(ir::Literal.new(true), guard)])
+  end
+
+  it "finds witnesses for a third literal, no literal, a literal behind a local and mixed Booleans" do
+    text = ir::Variable.new(:text, :string)
+    same = ->(value) { binary(:==, text, ir::Literal.new(value)) }
+    third = %w[x y].map { |value| ir::Unary.new(:!, same.call(value)) }.push(same.call("z"))
+                   .reduce { |left, right| binary(:"&&", left, right) }
+    none = ["", "a", "b"].map { |value| ir::Unary.new(:!, same.call(value)) }
+                         .reduce { |left, right| binary(:"&&", left, right) }
+    flags = %i[a b c d].map { |name| ir::Variable.new(name, :boolean) }
+    mixed = [*flags.take(2), *flags.drop(2).map { |flag| ir::Unary.new(:!, flag) }]
+            .reduce { |left, right| binary(:"&&", left, right) }
+    string = [ir::Parameter.new(:text, :string)]
+    local = ir::Binding.new(:flag, same.call("hello"))
+    [guarded(string, third), guarded(string, none),
+     guarded(string, ir::Variable.new(:flag, :boolean), body: ir::Literal.new(true), bindings: [local]),
+     guarded(string, ir::Call.new(target.name, [text], :boolean), body: same.call("admin")),
+     guarded(flags.map { |flag| ir::Parameter.new(flag.name, :boolean) }, mixed)].each do |theorem|
+      result = described_class.new.run(theorem)
+      expect(result).to be_proved, result.inspect
+    end
+  end
+
+  it "proves a claim for each of twelve guarded returns within the default time limit" do
+    text = ir::Variable.new(:text, :string)
+    keys = (1..12).to_h { |i| ["k#{i}", "h#{i}"] }
+    body = keys.to_a.reverse.reduce(ir::Literal.new(nil)) do |rest, (key, value)|
+      ir::Conditional.new(binary(:==, text, ir::Literal.new(key)), ir::Literal.new(value), rest)
+    end
+    params = [ir::Parameter.new(:text, :string)]
+    claims = keys.map do |key, value|
+      call = ir::Call.new(target.name, [text], body.type)
+      ir::Obligation.new(binary(:==, call, ir::Literal.new(value)), binary(:==, text, ir::Literal.new(key)))
+    end
+    result = described_class.new.run(ir::Theorem.new(target.with(parameters: params, body:), params, [], claims))
+    expect(result).to be_proved, result.inspect
+  end
+
+  it "proves a claim about a String literal of a few hundred characters" do
+    text = ir::Variable.new(:text, :string)
+    guard = binary(:==, text, ir::Literal.new("abcdefghij" * 50))
+    result = described_class.new.run(guarded([ir::Parameter.new(:text, :string)], guard))
+    expect(result).to be_proved, result.inspect
+  end
+
   it "rejects a real extra assumption" do
     source = "theorem claim0 : False := sorryAx False true\n#print axioms claim0"
     allow(RSpecLean::Prover::Strategy).to receive(:new).and_return(double(source:))

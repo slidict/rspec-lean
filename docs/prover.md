@@ -20,13 +20,16 @@ as lists of natural numbers holding code points and optional results as
 
 Guard existence is checked separately. Integer witnesses come from 0, 1
 and −1. Boolean witnesses are false and true. For strings the strategy
-uses the empty string and up to two distinct nonempty strings from the
-guard, including call arguments, filling unused slots with `"a"` and `"b"`.
-It tries every combination of these candidates for up to three parameters.
-For longer signatures it tries three uniform assignments of candidate
-indexes and up to 24 mixed assignments. The mixed search covers only some
-combinations. Each claim still quantifies over all declared inputs;
-for `String` these are [plain strings](design/api.md#strings-booleans-and-optional-results).
+uses the empty string and up to 20 distinct nonempty literals from the
+guard, the proof's local assignments and the target method, in that order.
+It adds at least one short string that equals none of them.
+It tries every combination of these candidates if there are at most 64.
+Otherwise it takes the string literals two at a time. For each pair it tries
+every combination for up to three parameters. For longer signatures it tries
+three uniform assignments of candidate indexes and up to 24 mixed
+assignments, which cover only some combinations. Each claim still
+quantifies over all declared inputs; for `String` these are
+[plain strings](design/api.md#strings-booleans-and-optional-results).
 
 Arrays of Integers are `List Int`. A goal over an array adds `simp` and
 `induction` on each array parameter to the tactics above, and the source

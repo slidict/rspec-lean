@@ -7,10 +7,14 @@ require_relative "proof_spans"
 
 module RSpecLean
   module Prover
-    # Try all small tuples. For longer signatures, vary each ternary digit of
-    # the parameter positions so that later parameters also get mixed values.
+    # Try every combination of candidates while there are few. Otherwise try all
+    # small tuples and, for longer signatures, vary each ternary digit of the
+    # parameter positions so that later parameters also get mixed values.
     module GuardWitnesses
       VALUES = [0, 1, -1].freeze
+      # Most combinations tried exhaustively, and most String candidates considered.
+      MAX_COMBINATIONS = 64
+      MAX_STRINGS = 21
       # An Array parameter takes the array that stands for each of the three values:
       # empty, one element, and three elements with a zero and a repeated sign.
       ARRAYS = { 0 => "([] : List Int)", 1 => "([1] : List Int)", -1 => "([-1, 0, 1] : List Int)" }.freeze
@@ -22,9 +26,35 @@ module RSpecLean
         (uniform + mixed_assignments(count)).uniq
       end
 
-      def self.strings(guard)
-        ([""] + string_literals(guard) + %w[a b]).uniq.take(3).map { |text| Generator::Values.codepoints(text) }
+      # Argument tuples for the parameters. `sources` are the expressions whose
+      # String literals may decide the guard, the guard itself first.
+      def self.tuples(parameters, sources)
+        strings = strings(sources)
+        options = parameters.map { |param| options(param.type, strings) }
+        return options.first.product(*options.drop(1)) if options.map(&:size).inject(:*) <= MAX_COMBINATIONS
+
+        strings.drop(1).each_slice(2).flat_map do |pair|
+          assignments(parameters.size).map { |tuple| values(tuple, parameters, [strings.first, *pair]) }
+        end.uniq
       end
+
+      # The empty string, the literals and at least one string that is none of
+      # them, so that a guard excluding every literal also has a witness.
+      def self.strings(sources)
+        found = ([""] + string_literals(sources)).uniq.take(MAX_STRINGS)
+        fresh = ("a".."z").reject { |text| found.include?(text) }.take([3 - found.size, 1].max)
+        (found + fresh).map { |text| Generator::Values.codepoints(text) }
+      end
+
+      def self.options(type, strings)
+        case type
+        when IR::BOOLEAN then %w[false true]
+        when IR::STRING then strings
+        when IR::INTEGER_ARRAY then ARRAYS.values
+        else VALUES
+        end
+      end
+      private_class_method :options
 
       def self.string_literals(expr)
         return [expr.value] if expr.is_a?(IR::Literal) && expr.type == IR::STRING
@@ -113,6 +143,10 @@ module RSpecLean
         :== => "=", :!= => "≠", :< => "<", :<= => "≤", :> => ">", :>= => "≥", :"&&" => "&&", :"||" => "||"
       ).freeze
 
+      # A String literal is a list with one element per character. Lean's default
+      # depth of 512 fails on literals of a few hundred characters.
+      RECURSION = "set_option maxRecDepth 10000"
+
       def initialize(theorem)
         @theorem = theorem
       end
@@ -125,6 +159,7 @@ module RSpecLean
                      "#{emit(target.body)}"
         proofs = @theorem.obligations.each_with_index.map { |item, i| proof(item, i) }.join("\n")
         <<~LEAN
+          #{RECURSION}
           open scoped Classical
           #{QUIET if lists?}
           #{FETCH if fetch?}
@@ -172,6 +207,9 @@ module RSpecLean
 
         steps = []
         steps << "(try simp only [subject])" if statement.include?("subject")
+        # A guard often decides most branches. Simplify first: the time `split`
+        # needs doubles with every branch that is left.
+        steps << "(try simp_all)"
         steps << "(repeat' split)" if statement.include?("if ") || emit(@theorem.target.body).include?("if ")
         steps << "(try simp_all)"
         # `first` reports only its last failure. Repeat `decide` so that Lean's
@@ -192,11 +230,11 @@ module RSpecLean
       end
 
       def witness_tactics(guard)
-        strings = GuardWitnesses.strings(guard)
-        candidates = GuardWitnesses.assignments(@theorem.parameters.size).map do |tuple|
-          values = GuardWitnesses.values(tuple, @theorem.parameters, strings)
+        # A guard can depend on literals through a local or a call of the target.
+        sources = [guard, *@theorem.bindings.map(&:value), @theorem.target.body]
+        candidates = GuardWitnesses.tuples(@theorem.parameters, sources).map do |values|
           "| refine ⟨#{values.join(', ')}, ?_⟩; decide"
-        end.uniq
+        end
         (["first"] + candidates).join("\n  ")
       end
     end
