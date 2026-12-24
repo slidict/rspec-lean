@@ -1,7 +1,9 @@
 # Public API design
 
-A proof declares a property over every value of each input type. The default
-verifier checks it with Lean.
+A proof declares a property over every value of each input type. For `String`
+these are the plain strings defined in
+[Strings, booleans and optional results](#strings-booleans-and-optional-results),
+not instances of subclasses. The default verifier checks the property with Lean.
 
 ## Shared architecture
 
@@ -315,12 +317,17 @@ assert_proof Tag, :label, text: String, enabled: RSpecLean::Boolean do |text, en
 end
 ```
 
-- `String` denotes plain, valid UTF-8 strings with standard dispatch. Use
-  UTF-8 source for literals and interpolation. Even `"#{text}"` can return
+- `String` denotes plain, valid UTF-8 strings with standard dispatch: direct
+  instances of `String` that use its standard methods. Instances of `String`
+  subclasses and strings with overridden or singleton methods are out of scope,
+  because they may redefine the operations Lean models. This is part of the
+  contract of a proof. Verification cannot check the strings a program passes
+  later, so the caller is responsible for passing plain strings.
+- Use UTF-8 source for literals and interpolation. Even `"#{text}"` can return
   a different encoding in a non-UTF-8 file. Literals, `==`, `!=`,
   concatenation with `+` and interpolation of single String expressions
   preserve Unicode code point sequences. Lean uses lists of natural
-  numbers, so the universal claim covers every such sequence. No normalization,
+  numbers, so the universal claim covers every plain string. No normalization,
   indexing, byte operations, implicit conversion of other types or ordering.
 - `RSpecLean::Boolean` declares both `true` and `false`. Conditions, logical
   operands and `assert` require Boolean expressions. Ruby treats only `nil`

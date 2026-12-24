@@ -166,6 +166,14 @@ RSpec.describe RSpecLean::Prover::Runner, "proof evidence", :lean do
     expect(result.counterexample).to eq({})
   end
 
+  it "keeps Lean's refutation of a false literal comparison in the reported result" do
+    [[1, 2], %w[a b], [true, false]].each do |left, right|
+      bad = binary(:==, ir::Literal.new(value: left), ir::Literal.new(value: right))
+      outcome = described_class.new.run(theorem.with(parameters: [], obligations: [item.with(claim: bad)]))
+      expect(RSpecLean::Verifier.interpret(outcome, nil)).to be_counterexample, outcome.inspect
+    end
+  end
+
   it "rejects a real extra assumption" do
     source = "theorem claim0 : False := sorryAx False true\n#print axioms claim0"
     allow(RSpecLean::Prover::Strategy).to receive(:new).and_return(double(source:))

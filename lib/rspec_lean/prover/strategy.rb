@@ -174,7 +174,9 @@ module RSpecLean
         steps << "(try simp only [subject])" if statement.include?("subject")
         steps << "(repeat' split)" if statement.include?("if ") || emit(@theorem.target.body).include?("if ")
         steps << "(try simp_all)"
-        steps << "(first | omega | decide | grind)"
+        # `first` reports only its last failure. Repeat `decide` so that Lean's
+        # refutation of a false closed comparison is not hidden by `grind`.
+        steps << "(first | omega | decide | grind | decide)"
         steps.join(" <;> ")
       end
 

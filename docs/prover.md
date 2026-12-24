@@ -25,7 +25,8 @@ guard, including call arguments, filling unused slots with `"a"` and `"b"`.
 It tries every combination of these candidates for up to three parameters.
 For longer signatures it tries three uniform assignments of candidate
 indexes and up to 24 mixed assignments. The mixed search covers only some
-combinations. Each claim still quantifies over all declared inputs.
+combinations. Each claim still quantifies over all declared inputs;
+for `String` these are [plain strings](design/api.md#strings-booleans-and-optional-results).
 
 Arrays of Integers are `List Int`. A goal over an array adds `simp` and
 `induction` on each array parameter to the tactics above, and the source
