@@ -35,6 +35,24 @@ class MinitestLeanProofTest < Minitest::Test
     assert_includes error.message, "Verification unproved for TrappedDistance#distance"
   end
 
+  def test_proves_an_optional_integer_with_an_unless_guard
+    lean_or_skip
+    assert_proof Label, :position, enabled: RSpecLean::Boolean do |enabled|
+      assert_equal(1, Label.new.position(enabled)) if enabled
+      assert_nil(Label.new.position(enabled)) if !enabled
+    end
+  end
+
+  def test_false_is_not_nil
+    lean_or_skip
+    error = assert_raises(Minitest::Assertion) do
+      assert_proof Label, :flag, enabled: RSpecLean::Boolean do |enabled|
+        assert_nil(Label.new.flag(enabled))
+      end
+    end
+    assert_includes error.message, "Verification unproved for Label#flag"
+  end
+
   def test_proves_class_method_and_eigenclass_with_keyword_arguments
     lean_or_skip
     assert_proof ClassMethodCalculator, ".shift", base: Integer, delta: Integer do |base, delta|

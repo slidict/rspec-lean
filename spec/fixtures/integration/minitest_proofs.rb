@@ -90,4 +90,33 @@ class IntegrationProofTest < Minitest::Test
   def test_rspec_not_loaded
     assert_nil defined?(RSpec::Core)
   end
+
+  def test_format
+    assert_proof Label, :format, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+      result = Label.new.format(text, enabled)
+      if enabled
+        assert_equal(text == "" ? "" : "★" + text, result) # rubocop:disable Style/StringConcatenation
+      else
+        assert_nil(result)
+      end
+    end
+  end
+
+  def test_visible
+    assert_proof Label, :visible, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+      assert_equal(enabled && text != "", Label.new.visible(text, enabled))
+      assert_equal(false, Label.new.visible("", enabled))
+      assert(Label.new.visible("★", true))
+    end
+  end
+
+  def test_flag
+    assert_proof Label, :flag, enabled: RSpecLean::Boolean do |enabled|
+      if enabled
+        assert_equal(false, Label.new.flag(enabled))
+      else
+        assert_nil(Label.new.flag(enabled))
+      end
+    end
+  end
 end

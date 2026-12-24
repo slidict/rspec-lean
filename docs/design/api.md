@@ -1,7 +1,9 @@
 # Public API design
 
-A proof declares a property over every value of each input type. The default
-verifier checks it with Lean.
+A proof declares a property over every value of each input type. For `String`
+these are the plain strings defined in
+[Strings, booleans and optional results](#strings-booleans-and-optional-results),
+not instances of subclasses. The default verifier checks the property with Lean.
 
 ## Shared architecture
 
@@ -23,7 +25,7 @@ then checks that the IR can be expressed as Lean statements
 (`RSpecLean::Generator::TheoremGenerator`); the generated text is discarded.
 `RSpecLean::Prover::Runner` receives the IR theorem and translates it itself
 through its strategy, so Lean proves the strategy's source, not the generated
-`RSpecLean.Ruby` statements (see [Integer proofs](../prover.md)). `config.lean` names the Lean executable
+`RSpecLean.Ruby` statements (see [Lean proofs](../prover.md)). `config.lean` names the Lean executable
 (default `lean` on PATH) and `config.timeout` limits each Lean run in seconds
 (default 10). Only the prover starts processes or writes temporary files.
 
@@ -241,8 +243,7 @@ both branches and equality.
 The single distance expectation covers all integer pairs. Adding
 `return 0 if a == 1_000_000 && b == 0` at the start of `distance` passes
 all 16 cases but must never prove. The correct distance there is 1,000,000.
-An early `return` is outside the supported subset, so that version is
-`unsupported`. Written as a conditional expression, the same trap is `unproved`.
+Both the guarded return and the equivalent conditional are `unproved`.
 
 ## Verification statuses
 
@@ -261,8 +262,8 @@ than `RSpecLean::Result`, or a `StandardError` from the verifier raises
 
 Failures include the verifier message and use an RSpec expectation failure or
 `Minitest::Assertion`. Only `proved` passes. Declarations whose types are not
-Integer or `[Integer]` (for example `String` or `[String]`) are accepted but
-yield `unsupported` before calling the verifier.
+`Integer`, `String`, `RSpecLean::Boolean` or `[Integer]` (for example `[String]`)
+are accepted but yield `unsupported` before calling the verifier.
 
 The default verifier maps its stages to these statuses:
 
@@ -280,7 +281,7 @@ failed example whose exception is `RSpecLean::VerificationError`.
 
 ## Supported Ruby subset
 
-The following rules govern the planned parser. Expressions are pure and use
+Expressions are pure. The arithmetic subset includes
 Integer literals, `+`, `-`, `*`, unary `-`, comparisons, `==`, `!=`, `&&`, `||`,
 `!`, local variables and assignment. Only Integer receivers support `abs`.
 Arrays of Integers add the operations of [Arrays of Integers](#arrays-of-integers).
@@ -289,24 +290,85 @@ Conditional expressions include the ternary form. Preconditions use
 implication from its branch condition. The absolute example says nothing
 about negative inputs.
 
+### Strings, booleans and optional results
+
+```ruby
+class Tag
+  def label(text, enabled)
+    return nil unless enabled
+
+    "[#{text}]"
+  end
+end
+
+RSpec.describe Tag do
+  prove :label, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+    value = subject.label(text, enabled)
+    expect(value).to eq("[" + text + "]") if enabled
+    expect(value).to be_nil if !enabled
+  end
+end
+
+# Inside a Minitest test method
+assert_proof Tag, :label, text: String, enabled: RSpecLean::Boolean do |text, enabled|
+  value = Tag.new.label(text, enabled)
+  assert_equal("[#{text}]", value) if enabled
+  assert_nil(value) if !enabled
+end
+```
+
+- `String` denotes plain, valid UTF-8 strings with standard dispatch: direct
+  instances of `String` that use its standard methods. Instances of `String`
+  subclasses and strings with overridden or singleton methods are out of scope,
+  because they may redefine the operations Lean models. This is part of the
+  contract of a proof. Verification cannot check the strings a program passes
+  later, so the caller is responsible for passing plain strings.
+- Use UTF-8 source for literals and interpolation. Even `"#{text}"` can return
+  a different encoding in a non-UTF-8 file. Literals, `==`, `!=`,
+  concatenation with `+` and interpolation of single String expressions
+  preserve Unicode code point sequences. Lean uses lists of natural
+  numbers, so the universal claim covers every plain string. No normalization,
+  indexing, byte operations, implicit conversion of other types or ordering.
+- `RSpecLean::Boolean` declares both `true` and `false`. Conditions, logical
+  operands and `assert` require Boolean expressions. Ruby treats only `nil`
+  and `false` as falsey. Implicit truthiness of other types (including the
+  truthy empty string and zero) is outside this subset.
+- A method may return a single supported type, `nil`, or one type combined
+  with `nil`. Lean uses `Option` for the combination. Equality lifts a plain
+  value to `some` and nil to `none`, so false and nil remain distinct.
+  A guarded `return` with `if` or `unless` skips the remaining statements.
+  A bare `return`, `return()` and fall-through after a final guarded return
+  yield nil. A final `if` or `unless` with an `else` can return from either branch.
+- RSpec `be(true)`, `be(false)`, `be(nil)` use singleton identity, equivalent
+  to value equality in this domain. `be_nil` and Minitest `assert_nil` check
+  exactly nil. String identity and other uses of `be(value)` are unsupported.
+  Minitest 6 fails `assert_equal` whenever the expected value is nil, so an
+  expected value whose type includes nil is unsupported. Use `assert_nil`.
+- A pure helper that decides whether a marker equals a literal or formats a
+  heading from an already classified token can be checked independently.
+  Scanning lines, regex matching, loops and ActiveSupport predicates remain
+  outside the subset. A helper proof cannot establish the full scanner's behavior.
+
 **Design decision.** A guard satisfied by no input fails verification to
-prevent vacuous success.
+prevent vacuous success. Lean checks concrete witnesses separately from the
+universal claims. A satisfiable guard can remain unproved when the bounded
+witness search misses it.
 
 Each expectation or assertion creates an independent proof obligation.
 All must hold. A block without an expectation or assertion is rejected.
 
 | RSpec | Minitest | Meaning |
 | --- | --- | --- |
-| `expect(x).to eq(y)` | `assert_equal(y, x)` | Integer equality |
+| `expect(x).to eq(y)` | `assert_equal(y, x)` | Typed value equality |
 | `expect(x).to be >= y` | `assert_operator(x, :>=, y)` | Integer x is at least y |
 | `expect(x).to be > y` | `assert_operator(x, :>, y)` | Integer x exceeds y |
 | `expect(x).to be <= y` | `assert_operator(x, :<=, y)` | Integer x is at most y |
 | `expect(x).to be < y` | `assert_operator(x, :<, y)` | Integer x is less than y |
-| `expect(x).to be == y` | `assert_operator(x, :==, y)` | Integer equality |
+| `expect(x).to be == y` | `assert_operator(x, :==, y)` | Typed value equality |
 | `expect(p).to eq(true)` | `assert(p)` | Boolean expression p is true |
 
 The parser rejects all other matchers, matcher blocks, assertions and calls
-beyond the target method and the supported Integer and Array operations.
+beyond the target method and the supported operations.
 Unsupported syntax is never ignored or executed.
 
 ### Arrays of Integers
@@ -349,13 +411,13 @@ targets. Literal `let` names unrelated to the receiver are allowed.
 Verification verifies method ownership (`target` for instance methods,
 `target.singleton_class` for class and module methods), checks the loaded
 `InstructionSequence` against the parsed `DefNode`, and checks the owners and
-native implementations of Array methods and Integer and Boolean operators,
-including inherited equality and negation. It rejects replacements.
+native implementations of Array methods and Integer, String, nil and Boolean
+operators, including inherited equality and negation. It rejects replacements.
 MRI may expose a native numeric operation through a VM delegate to C.
 Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of
-standard Ruby Integer and Array semantics. Lean must check the prover's generated proofs offline
+the standard Ruby semantics described above. Lean must check the prover's generated proofs offline
 without `sorry` or unverified axioms. A configured verifier is trusted to
 report its result honestly.
 
@@ -364,8 +426,11 @@ report its result honestly.
 1. Record declarations, validate signatures and map results in both frameworks. Done.
 2. Parse method and block source, reject unsupported constructs and check core methods. Done.
 3. Translate obligations and guard satisfiability checks to Lean and check proofs. Done.
-4. Arrays of Integers: `[Integer]` parameters and results, `length`, `sum`,
+4. String equality, concatenation, String interpolation, Boolean inputs and
+   results, optional returns and guarded returns are supported as described above.
+5. Arrays of Integers: `[Integer]` parameters and results, `length`, `sum`,
    `fetch`, `map`, `select` and the other operations above. Done.
-5. Extend the same natural syntax to Hash, `nil` returns (`xs[i]`, `first`, `min`),
-   sorting, String values, interpolation and `between?`. All are outside the
-   current subset; see [Arrays of Integers](collections.md) for the follow-ups.
+6. Extend the same natural syntax to Hash, `nil` returns of Array methods
+   (`xs[i]`, `first`, `min`), sorting, Arrays of other element types, broader
+   conversions and `between?`. All are outside the current subset; see
+   [Arrays of Integers](collections.md) for the follow-ups.

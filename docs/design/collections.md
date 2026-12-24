@@ -120,7 +120,7 @@ separate follow-ups rather than part of this stage.
 | Gap | Why it is not in this stage |
 | --- | --- |
 | Hash | Needs key types (Symbol, String, Integer), `nil` for a missing key, insertion order, and a unique-key invariant for Lean's association list. Probably `{Integer => Integer}` first, then Symbol keys. |
-| `nil` results: `xs[i]`, `first`, `last`, `min`, `max`, `find` | Needs an optional type and `nil` in claims (`eq(nil)`, `nil?`). |
+| `nil` results: `xs[i]`, `first`, `last`, `min`, `max`, `find` | Optional results and `nil` claims exist for Integer, String and Boolean values. These methods still need translations that return an optional Integer. |
 | `sort`, `sort_by`, `uniq`, `min_by` | Needs order and stability lemmas. `uniq` keeps the first occurrence, which `List.eraseDups` also does. |
 | `filter_map`, `flat_map`, `each_with_index`, `zip`, `take`, `drop`, `first(n)`, `inject`, `sum { }` | Block forms with more than one result type, indexes, or partial arguments. |
 | Arrays of other elements: String, nested arrays, Hash | Needs a general element type. |

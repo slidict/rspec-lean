@@ -85,7 +85,7 @@ module RSpecLean
       # Conservatively require safety for every element even for any? and all?.
       def iteration_bounds(expr)
         body = bounds(expr.body)
-        check = format(ListSupport::ITERATIONS.fetch(:all?), v: name(expr.parameter),
+        check = format(ListSupport::EVERY, v: name(expr.parameter),
                        body:, list: emit(expr.receiver)) if body
         [bounds(expr.receiver), check]
       end

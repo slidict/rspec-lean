@@ -113,19 +113,21 @@ module RSpecLean
         [node.receiver, node.name, *arguments(node)]
       end
 
-      def compare(left, right)
-        expression(left)
-        expression(right)
-      end
-
       def expression(node)
         case node
-        when Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode then nil
         when Prism::LocalVariableReadNode then local_read(node)
         when Prism::IfNode then conditional(node)
         when Prism::AndNode, Prism::OrNode, Prism::ArrayNode then composite_expression(node)
         when Prism::ParenthesesNode then single_expression(node.body, node)
         when Prism::CallNode then operation(node)
+        else literal(node)
+        end
+      end
+
+      def literal(node)
+        case node
+        when Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::StringNode then nil
+        when Prism::InterpolatedStringNode then interpolation(node)
         else unsupported(node)
         end
       end

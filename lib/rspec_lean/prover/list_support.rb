@@ -24,20 +24,23 @@ module RSpecLean
       UNARY = {
         length: ->(arg) { "(Int.ofNat (List.length #{arg}))" },
         sum: ->(arg) { "(List.sum #{arg})" },
-        empty?: ->(arg) { "(#{arg} = ([] : List Int))" },
+        empty?: ->(arg) { "(decide (#{arg} = ([] : List Int)))" },
         reverse: ->(arg) { "(List.reverse #{arg})" }
       }.freeze
 
-      # The block becomes a function of its parameter. A Boolean body is a Prop
-      # here, so predicates go through `decide`. Bind the receiver outside each
-      # quantifier: in [x].any? { |x| ... }, the list refers to the outer x.
+      # A Prop that holds for every element. Bounds goals use it directly.
+      EVERY = "(let items := %<list>s; ∀ (%<v>s : Int), %<v>s ∈ items → %<body>s)"
+      # The block becomes a function of its parameter. A Boolean body is a Bool,
+      # and the quantifiers of any? and all? go through `decide` to give one back.
+      # Bind the receiver outside each quantifier: in [x].any? { |x| ... }, the
+      # list refers to the outer x.
       ITERATIONS = {
         map: "(List.map (fun (%<v>s : Int) => %<body>s) %<list>s)",
-        select: "(List.filter (fun (%<v>s : Int) => decide %<body>s) %<list>s)",
-        reject: "(List.filter (fun (%<v>s : Int) => !decide %<body>s) %<list>s)",
-        count: "(Int.ofNat (List.countP (fun (%<v>s : Int) => decide %<body>s) %<list>s))",
-        any?: "(let items := %<list>s; ∃ (%<v>s : Int), %<v>s ∈ items ∧ %<body>s)",
-        all?: "(let items := %<list>s; ∀ (%<v>s : Int), %<v>s ∈ items → %<body>s)"
+        select: "(List.filter (fun (%<v>s : Int) => %<body>s) %<list>s)",
+        reject: "(List.filter (fun (%<v>s : Int) => !%<body>s) %<list>s)",
+        count: "(Int.ofNat (List.countP (fun (%<v>s : Int) => %<body>s) %<list>s))",
+        any?: "(decide (let items := %<list>s; ∃ (%<v>s : Int), %<v>s ∈ items ∧ %<body>s))",
+        all?: "(decide #{EVERY})"
       }.freeze
 
       private
@@ -55,7 +58,7 @@ module RSpecLean
       def send_call(expr)
         receiver = emit(expr.receiver)
         arguments = expr.arguments.map { |argument| emit(argument) }
-        return "(#{arguments.first} ∈ #{receiver})" if expr.name == :include?
+        return "(decide (#{arguments.first} ∈ #{receiver}))" if expr.name == :include?
 
         "(rubyFetch #{receiver} #{arguments.join(' ')})"
       end
@@ -101,7 +104,9 @@ module RSpecLean
         unfold = fetch? ? "subject, rubyFetch" : "subject"
         alternatives = ["omega", "(simp [#{unfold}]; done)", "(simp [#{unfold}] <;> omega; done)"]
         list_parameters.each { |param| alternatives.concat(induction(name(param.name), unfold)) }
-        "first\n    | #{alternatives.join("\n    | ")}"
+        # Comparisons are Bool values in `decide`. Turn them back into Props first, so
+        # an induction hypothesis states the arithmetic fact that omega can use.
+        "(try simp only [decide_eq_true_eq] at *) <;> first\n    | #{alternatives.join("\n    | ")}"
       end
 
       def induction(variable, unfold)

@@ -3,6 +3,9 @@
 require_relative "../errors"
 
 module RSpecLean
+  # Declaration marker for the union of true and false.
+  Boolean = Class.new
+
   # Immutable, typed representation shared by the front ends.
   module IR
     # Some Ruby 3.2 versions skip initialization in Data#with.
@@ -28,13 +31,19 @@ module RSpecLean
     BOOLEAN = :boolean
     # An Array whose elements are all Integers. Other element types are unsupported.
     INTEGER_ARRAY = :integer_array
-    VALUE_TYPES = [INTEGER, BOOLEAN, INTEGER_ARRAY].freeze
+
+    STRING = :string
+    NIL_TYPE = :nil
+    # Classes declared for scalar parameters. An Integer array is declared as [Integer].
+    INPUTS = { Integer => INTEGER, String => STRING, Boolean => BOOLEAN }.compare_by_identity.freeze
+    OPTIONAL = { INTEGER => :optional_integer, STRING => :optional_string, BOOLEAN => :optional_boolean }.freeze
+    RESULTS = [*INPUTS.values, INTEGER_ARRAY, NIL_TYPE, *OPTIONAL.values].freeze
 
     Unsupported = Data.define(:ruby_class) do
       include ValidatedCopy
 
       def initialize(ruby_class:)
-        unless ruby_class.is_a?(Class) && !Integer.equal?(ruby_class)
+        unless ruby_class.is_a?(Class) && !INPUTS.key?(ruby_class)
           raise SpecificationError, "expected an unsupported Ruby class"
         end
 
@@ -44,10 +53,10 @@ module RSpecLean
 
     # `klass` is a Class, or a one-element Array holding the element Class.
     def self.type_for(klass)
-      return INTEGER if Integer.equal?(klass)
       return INTEGER_ARRAY if klass.is_a?(Array) && klass.size == 1 && Integer.equal?(klass.first)
+      return Unsupported.new(Array) if klass.is_a?(Array)
 
-      Unsupported.new(klass.is_a?(Array) ? Array : klass)
+      INPUTS.fetch(klass) { Unsupported.new(klass) }
     end
 
     # Copy collections before validation so callers retain ownership of their arrays.
@@ -89,7 +98,7 @@ module RSpecLean
       end
 
       def check_type(type)
-        check(VALUE_TYPES.include?(type) || type.is_a?(Unsupported), "invalid type")
+        check(RESULTS.include?(type) || type.is_a?(Unsupported), "invalid type")
       end
 
       def check_list(items, kind)

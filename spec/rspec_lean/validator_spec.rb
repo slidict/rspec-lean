@@ -431,6 +431,26 @@ RSpec.describe RSpecLean::Analyzer::Validator do
   end
 end
 
+RSpec.describe RSpecLean::Analyzer::Validator, "value boundaries" do
+  include ProofExamples
+
+  it "rejects implicit truthiness, invalid encoding, conversions and unsupported String operations" do
+    ['expect("").to eq("") if ""', "expect(!nil).to eq(true)", 'expect("a").to be("a")',
+     'expect("\xFF").to eq("")', %(expect("\#{num}").to eq("")), 'expect("a" + num).to eq("a")',
+     'expect("a".match?(/a/)).to be(true)', 'expect("a".present?).to be(true)'].each do |body|
+      expect { proof(:increment, body) }.to raise_error(RSpecLean::SpecificationError)
+    end
+  end
+
+  it "rejects a Minitest assert_equal whose expected value may be nil" do
+    ["assert_equal(nil, num)", "assert_equal(nil, nil)", "assert_equal((num > 0 ? 1 : nil), num)"].each do |body|
+      expect { proof(:increment, body, :minitest) }.to raise_error(RSpecLean::SpecificationError, /assert_equal/)
+    end
+    expect(proof(:increment, "assert_equal(num, (num > 0 ? num : nil))", :minitest)).to be_a(RSpecLean::IR::Theorem)
+    expect(proof(:increment, "assert_nil((num > 0 ? nil : nil))", :minitest)).to be_a(RSpecLean::IR::Theorem)
+  end
+end
+
 # Class with custom initialize, both instance and class methods, and keyword parameters.
 class DualMethodService
   def initialize(seed)

@@ -9,7 +9,7 @@ module RSpecLean
         target = theorem.target
         loc = target.location || theorem.location || IR::Location.new(*spec.location, 0)
         check_signature(theorem, spec, loc)
-        unless IR::VALUE_TYPES.include?(target.body.type)
+        unless IR::RESULTS.include?(target.body.type)
           raise SpecificationError, "#{loc.file}:#{loc.line}: unsupported return type"
         end
 

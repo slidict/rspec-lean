@@ -4,9 +4,37 @@ require_relative "../ir/theorem"
 
 module RSpecLean
   module Generator
+    # Shared value encoding for standalone definitions and checked proofs.
+    module Values
+      TYPES = { integer: "Int", boolean: "Bool", string: "(List Nat)", nil: "(Option Unit)",
+                optional_integer: "(Option Int)", optional_boolean: "(Option Bool)",
+                optional_string: "(Option (List Nat))", integer_array: "List Int" }.freeze
+
+      def self.codepoints(text)
+        "[#{text.codepoints.join(', ')}]"
+      end
+
+      def literal(value)
+        case value
+        when Integer then "(#{value} : Int)"
+        when String then "(#{Values.codepoints(value)} : List Nat)"
+        when NilClass then "(none : Option Unit)"
+        when TrueClass then "true"
+        when FalseClass then "false"
+        else raise SpecificationError, "unsupported literal"
+        end
+      end
+
+      def lift(node)
+        value = node.argument.type == IR::NIL_TYPE ? "none" : "some #{yield}"
+        "(#{value} : #{TYPES.fetch(node.type)})"
+      end
+    end
+
     # Local names are positional. A nested let extends only its body's scope.
     class ExpressionGenerator
-      TYPES = { integer: "Int", boolean: "Bool", integer_array: "List Int" }.freeze
+      include Values
+
       OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && || length sum empty? reverse].zip(
         %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr
            arrayLength arraySum arrayEmpty arrayReverse]
@@ -53,7 +81,7 @@ module RSpecLean
 
       def render(node, names)
         case node
-        when IR::Literal then "(#{Integer(node.value)} : Int)"
+        when IR::Literal, IR::Lift then render_value(node, names)
         when IR::Variable then names.fetch(node.name)
         when IR::Call then application(node, names)
         when IR::Let then local(node, names)
@@ -70,6 +98,12 @@ module RSpecLean
         when IR::Iteration then iteration(node, names)
         else raise SpecificationError, "unsupported IR expression"
         end
+      end
+
+      def render_value(node, names)
+        return literal(node.value) if node.is_a?(IR::Literal)
+
+        lift(node) { render(node.argument, names) }
       end
 
       def send_call(node, names)
@@ -89,6 +123,7 @@ module RSpecLean
         if node.is_a?(IR::Unary)
           "(RSpecLean.Ruby.#{op} #{render(node.argument, names)})"
         else
+          op = "concat" if node.type == IR::STRING
           right = render(node.right, names)
           right = "(fun _ => #{right})" if IR::LOGICAL.include?(node.operator)
           "(RSpecLean.Ruby.#{op} #{render(node.left, names)} #{right})"

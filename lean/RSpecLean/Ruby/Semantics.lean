@@ -9,8 +9,9 @@ abbrev lt (a b : Int) := decide (a < b)
 abbrev le (a b : Int) := decide (a ≤ b)
 abbrev gt (a b : Int) := decide (a > b)
 abbrev ge (a b : Int) := decide (a ≥ b)
-abbrev equal (a b : Int) := decide (a = b)
-abbrev unequal (a b : Int) := decide (a ≠ b)
+abbrev concat (a b : List Nat) := a ++ b
+abbrev equal [DecidableEq α] (a b : α) := decide (a = b)
+abbrev unequal [DecidableEq α] (a b : α) := decide (a ≠ b)
 
 abbrev logicalNot (p : Bool) := !p
 def choose (p : Bool) (yes no : Unit → α) : α := if p then yes () else no ()

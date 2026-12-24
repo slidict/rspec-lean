@@ -1,4 +1,4 @@
-# Integer proofs
+# Lean proofs
 
 Pass an IR theorem to `RSpecLean::Prover::Runner.new.run(theorem)`.
 Use an installed Lean 4 executable on PATH or set `lean:` to its binary.
@@ -12,14 +12,24 @@ result is `lean_unavailable`; install it with `elan toolchain install`. The
 work directory also gets that `lean-toolchain` file, and the child gets
 `ELAN_TOOLCHAIN` set to it. Any other binary runs as given.
 
-The strategy encodes symbols, translates booleans to propositions and represents
-absolute value by casting `Int.natAbs` to an integer. It uses only
-`try`, `simp only [subject]`, `repeat'`, `split`, `first`, `omega`, `decide`
-and `refine`. Guard existence is checked separately with integer witnesses
-drawn from 0, 1 and −1. The strategy tries every combination for up to
-three parameters. For longer signatures it tries the three uniform
-assignments and up to 24 mixed assignments that vary values at every
-parameter position. The mixed search covers only some combinations.
+The strategy encodes symbols, represents Boolean values as `Bool`, and
+casts `Int.natAbs` to an integer for absolute value. It models UTF-8 strings
+as lists of natural numbers holding code points and optional results as
+`Option`. Comparisons use `decide`. The proof tactics include `simp only
+[subject]`, `split`, `simp_all`, `omega`, `decide` and `grind`.
+
+Guard existence is checked separately. Integer witnesses come from 0, 1
+and −1. Boolean witnesses are false and true. For strings the strategy
+uses the empty string and up to 20 distinct nonempty literals from the
+guard, the proof's local assignments and the target method, in that order.
+It adds at least one short string that equals none of them.
+It tries every combination of these candidates if there are at most 64.
+Otherwise it takes the string literals two at a time. For each pair it tries
+every combination for up to three parameters. For longer signatures it tries
+three uniform assignments of candidate indexes and up to 24 mixed
+assignments, which cover only some combinations. Each claim still
+quantifies over all declared inputs; for `String` these are
+[plain strings](design/api.md#strings-booleans-and-optional-results).
 
 Arrays of Integers are `List Int`. A goal over an array adds `simp` and
 `induction` on each array parameter to the tactics above, and the source

@@ -130,13 +130,16 @@ module RSpecLean
           (!target || matches_target?(target))
       end
 
-      # Integer, or [Integer] for an Array of Integers.
+      # Integer, String or RSpecLean::Boolean, or [Integer] for an Array of Integers.
       def matches_type?(reference, declared)
         array = reference.is_a?(Array)
         return false unless array == declared.is_a?(Array)
 
         element = resolve_path(array ? reference.first : reference)
-        BasicObject.instance_method(:equal?).bind_call(element, Integer)
+        same = BasicObject.instance_method(:equal?)
+        return same.bind_call(element, Integer) if array
+
+        IR::INPUTS.key?(element) && same.bind_call(element, declared)
       end
     end
 
@@ -154,25 +157,43 @@ module RSpecLean
       def assertion(node, args)
         case node.name
         when :assert then expression(args.first)
-        when :assert_equal then equality(args.last, args.first, node)
+        when :assert_nil then nil_claim(args.first, node)
+        when :assert_equal then assert_equal_claim(args.first, args.last, node)
         when :assert_operator then comparison(args[1].unescaped.to_sym, args.first, args.last, node)
         else reject_node(node)
         end
       end
 
+      # Minitest 6 fails assert_equal whenever the expected value is nil, and
+      # Minitest 5 deprecates it. An expected value that may be nil is therefore
+      # unsupported; assert_nil states that claim.
+      def assert_equal_claim(expected, actual, node)
+        type = expression(expected).type
+        reject_node(node) if type == IR::NIL_TYPE || IR::OPTIONAL.value?(type)
+
+        equality(actual, expected, node)
+      end
+
       def expectation(node, matcher)
         reject_node(node) unless node.name == :to
         actual = node.receiver.arguments.arguments.first
+        return nil_claim(actual, node) if matcher.name == :be_nil
+
         expected = matcher.arguments.arguments.first
-        return equality(actual, expected, node) if matcher.name == :eq
+        return equality(actual, expected, node) if %i[eq be].include?(matcher.name)
 
         comparison(matcher.name, actual, expected, node)
       end
 
-      def equality(actual, expected, node)
-        return expression(actual) if expected.is_a?(Prism::TrueNode)
+      def nil_claim(actual, node)
+        IR::Binary.new(:==, expression(actual), IR::Literal.new(nil, location(node)), location(node))
+      end
 
-        comparison(:==, actual, expected, node)
+      def equality(actual, expected, node)
+        value = expression(actual)
+        return value if expected.is_a?(Prism::TrueNode) && value.type == IR::BOOLEAN
+
+        IR::Binary.new(:==, value, expression(expected), location(node))
       end
 
       def comparison(operator, left, right, node)

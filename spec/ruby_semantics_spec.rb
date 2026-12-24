@@ -178,3 +178,32 @@ RSpec.describe "Lean generated definitions semantics", :lean do
     expect(actual.lines(chomp: true)).to eq(expected.map(&:to_s))
   end
 end
+
+require_relative "fixtures/integration/calculators"
+
+RSpec.describe "Generated optional String semantics", :lean do
+  include LeanToolchain::Helpers
+
+  let(:root) { File.expand_path("..", __dir__) }
+
+  def label_source
+    path = File.join(__dir__, "fixtures/integration/rspec_proofs.rb")
+    line = File.readlines(path).index { |text| text.include?("prove :format,") } + 1
+    params = { text: String, enabled: RSpecLean::Boolean }
+    spec = RSpecLean::Specification.new(Label, :format, params, proc {}, :rspec, [path, line])
+    theorem = RSpecLean::Analyzer::Validator.new.validate(spec)
+    RSpecLean::Generator::TheoremGenerator.new.generate(theorem)
+  end
+
+  it "agrees with Ruby on empty, escaped and multi-codepoint inputs in both branches" do
+    require_lean!
+    run_lake("build", "--wfail")
+    inputs = ["", "é", "e\u0301", "🙂", "\0\n\"\\", "#exit"].product([true, false])
+    checks = inputs.map do |text, enabled|
+      result = Label.new.format(text, enabled)
+      expected = result.nil? ? "none" : "some #{result.codepoints}"
+      "example : fn_format #{text.codepoints} #{enabled} = #{expected} := by decide"
+    end
+    run_lake("env", "lean", "--stdin", input: [label_source, *checks].join("\n"))
+  end
+end

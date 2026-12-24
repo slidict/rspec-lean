@@ -93,9 +93,9 @@ module RSpecLean
     include_context "calculator IR"
 
     it "retains unsupported classes and fails verification before dispatch" do
-      type = IR.type_for(String)
-      expect(IR::Parameter.new(:x, type).type.ruby_class).to be(String)
-      spec = Specification.new(Class.new, :example, { x: String }, proc {}, :rspec, ["proof.rb", 1])
+      type = IR.type_for(Float)
+      expect(IR::Parameter.new(:x, type).type.ruby_class).to be(Float)
+      spec = Specification.new(Class.new, :example, { x: Float }, proc {}, :rspec, ["proof.rb", 1])
       expect(RSpecLean.verify(spec)).to be_unsupported
     end
 

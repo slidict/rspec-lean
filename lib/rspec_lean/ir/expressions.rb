@@ -1,46 +1,9 @@
 # frozen_string_literal: true
 
-require_relative "types"
+require_relative "values"
 
 module RSpecLean
   module IR
-    # Expressions expose their inferred type and can be checked in a lexical scope.
-    module Expression
-      include Node
-
-      def check_scope(scope, target)
-        each_child { |child| child.check_scope(scope, target) }
-      end
-
-      # Array literals and method arguments store their children in lists.
-      def each_child(&block)
-        to_h.each_value do |field|
-          if field.is_a?(Array)
-            field.each(&block)
-          elsif field.is_a?(Expression)
-            yield field
-          end
-        end
-      end
-
-      private
-
-      def operand(expr, expected = nil)
-        check(expr.is_a?(Expression), "expected an expression")
-        check(expr.type == expected, "expected #{expected}") if expected
-      end
-    end
-
-    Literal = Data.define(:value, :location) do
-      include Expression
-
-      def type = INTEGER
-
-      def validate
-        check(value.is_a?(Integer), "expected an integer literal")
-      end
-    end
-
     Variable = Data.define(:name, :type, :location) do
       include Expression
 
@@ -63,8 +26,9 @@ module RSpecLean
     ARITHMETIC = %i[+ - *].freeze
     COMPARISONS = %i[== != < <= > >=].freeze
     LOGICAL = %i[&& ||].freeze
-    # Operators defined on Integers and on Integer arrays: `+` concatenates arrays.
-    OVERLOADED = %i[+ == !=].freeze
+
+    BINARY = (ARITHMETIC + COMPARISONS + LOGICAL).freeze
+
     Unary = Data.define(:operator, :argument, :location) do
       include Expression
 
@@ -79,32 +43,39 @@ module RSpecLean
     Binary = Data.define(:operator, :left, :right, :location) do
       include Expression
 
-      def type
-        return left.type if operator == :+
-
-        ARITHMETIC.include?(operator) ? INTEGER : BOOLEAN
+      def initialize(operator:, left:, right:, **kwargs)
+        left, right = IR.align(left, right) if %i[== !=].include?(operator)
+        super
       end
 
+      # `+` keeps its operand type: Integers add, and Strings and Integer arrays concatenate.
+      def type = ARITHMETIC.include?(operator) ? left.type : BOOLEAN
+
       def validate
-        check((ARITHMETIC + COMPARISONS + LOGICAL).include?(operator), "unsupported binary operator")
+        check(BINARY.include?(operator), "unsupported binary operator")
         operand(left)
-        expected = operand_type
-        operand(left, expected)
-        operand(right, expected)
+        operand(right, left.type)
+        return if value_operation?(left.type)
+
+        operand(left, LOGICAL.include?(operator) ? BOOLEAN : INTEGER)
       end
 
       private
 
-      def operand_type
-        return BOOLEAN if LOGICAL.include?(operator)
-        return left.type if OVERLOADED.include?(operator) && [INTEGER, INTEGER_ARRAY].include?(left.type)
+      def value_operation?(type)
+        return RESULTS.include?(type) if %i[== !=].include?(operator)
 
-        INTEGER
+        operator == :+ && [STRING, INTEGER_ARRAY].include?(type)
       end
     end
 
     Conditional = Data.define(:condition, :consequent, :alternative, :location) do
       include Expression
+
+      def initialize(condition:, consequent:, alternative:, **kwargs)
+        consequent, alternative = IR.align(consequent, alternative)
+        super
+      end
 
       def type = consequent.type
 

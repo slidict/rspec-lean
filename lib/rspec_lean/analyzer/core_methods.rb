@@ -4,10 +4,11 @@ module RSpecLean
   module Analyzer
     # Check dispatch on every verification, including patches loaded from other files.
     module CoreMethods
-      INTEGER = %i[+ - * -@ abs < <= > >= == <=>].freeze
-      COMMON = %i[! != ==].freeze
+      INTEGER = %i[+ - * -@ abs to_s < <= > >= == <=>].freeze
+      COMMON = %i[! != == equal?].freeze
       COMPARABLE = %i[< <= > >= ==].freeze
-      ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==].freeze
+      ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==
+                 join].freeze
       # The checks below iterate with this captured Array#all?, never the current
       # one: a replaced Array#all? that always answers true would pass every check.
       ALL = Array.instance_method(:all?)
@@ -22,9 +23,7 @@ module RSpecLean
       def intact?
         return false unless iteration_intact?
 
-        integer_intact? && array_intact? && builtins?(Comparable, Comparable, COMPARABLE) &&
-          every?([BasicObject, Object, TrueClass, FalseClass]) { |type| builtins?(type, BasicObject, COMMON) } &&
-          kernel_intact?
+        integer_intact? && array_intact? && values_intact? && objects_intact? && kernel_intact?
       rescue NameError
         false
       end
@@ -38,12 +37,24 @@ module RSpecLean
       def every?(items, &) = ALL.bind_call(items, &)
 
       def integer_intact?
-        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! !=])
+        builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! != equal?]) &&
+          builtins?(Comparable, Comparable, COMPARABLE)
+      end
+
+      def objects_intact?
+        every?([BasicObject, Object, TrueClass, FalseClass, NilClass]) { |type| builtins?(type, BasicObject, COMMON) }
       end
 
       # Array methods keep their own definitions, and `!=` stays BasicObject's.
       def array_intact?
         builtins?(Array, Array, ARRAY) && builtins?(Array, BasicObject, %i[! !=])
+      end
+
+      def values_intact?
+        builtins?(String, String, %i[+ == to_s codepoints encoding valid_encoding?]) &&
+          builtins?(String, BasicObject, %i[! != equal?]) &&
+          builtins?(NilClass, NilClass, %i[nil?]) &&
+          every?([Integer, String, TrueClass, FalseClass]) { |type| builtins?(type, Kernel, %i[nil?]) }
       end
 
       def kernel_intact?

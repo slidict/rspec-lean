@@ -11,7 +11,7 @@ SHARED_STATUSES = {
   "IntegrationCalculator#distance" => "proved",
   "OffByOneCalculator#increment" => "unproved",
   "TrappedDistance#distance" => "unproved",
-  "EarlyReturnDistance#distance" => "unsupported",
+  "EarlyReturnDistance#distance" => "unproved",
   "ClassMethodCalculator.shift" => "proved",
   "ClassMethodCalculator.difference" => "proved",
   "ModuleFunctionCalculator.clamp_nonneg" => "proved",
@@ -28,6 +28,9 @@ RSPEC_STATUSES = {
   "OffByOneCalculator proves #increment" => "failed",
   "TrappedDistance proves #distance" => "failed",
   "EarlyReturnDistance proves #distance" => "failed",
+  "Label proves #format" => "passed",
+  "Label proves #visible" => "passed",
+  "Label proves #flag" => "failed",
   "ClassMethodCalculator proves .shift" => "passed",
   "ClassMethodCalculator proves .difference" => "passed",
   "ModuleFunctionCalculator proves .clamp_nonneg" => "passed",
@@ -43,7 +46,8 @@ MINITEST_RESULTS = {
   "test_class_method_shift" => ".", "test_eigenclass_difference" => ".",
   "test_module_function_clamp_nonneg" => ".", "test_wrong_keyword_expectation" => "F",
   "test_list_doubled" => ".", "test_list_tripled" => "F", "test_list_empty_trap" => "F",
-  "test_list_destructive" => "F"
+  "test_list_destructive" => "F",
+  "test_format" => ".", "test_visible" => ".", "test_flag" => "."
 }.freeze
 
 RSpec.shared_context "with integration processes" do
@@ -86,16 +90,15 @@ RSpec.describe "Integration with RSpec only" do
 
     results = IntegrationProcess.rspec
     expect(results.transform_values(&:first)).to eq(RSPEC_STATUSES)
+    expect(results["Label proves #flag"][2]).to include("Verification unproved")
     expect(results["OffByOneCalculator proves #increment"][2]).to include("Verification unproved")
     expect(results["WrongKeywordCalculator proves .difference"][2])
       .to include("Verification unproved for WrongKeywordCalculator.difference")
     expect(results["TripledList proves #doubled"][2]).to include("Verification unproved for TripledList#doubled")
     expect(results["EmptyTrapList proves #total"][2]).to include("Verification unproved for EmptyTrapList#total")
     expect(results["DestructiveList proves #doubled"][2]).to include("Verification unsupported", "map!")
-    line = File.readlines(File.join(IntegrationProcess::FIXTURES, "calculators.rb"))
-               .index { |text| text.include?("return 0 if") } + 1
     expect(results["EarlyReturnDistance proves #distance"][2])
-      .to include("Verification unsupported", "calculators.rb:#{line}:5")
+      .to include("Verification unproved")
   end
 end
 
@@ -110,7 +113,7 @@ RSpec.describe "Integration with RSpec only without Lean" do
       expect(results[description]).to match(["failed", "RSpecLean::VerificationError", /Lean is not available/])
     end
     expect(results["IntegrationCalculator runs ordinary examples"].first).to eq("passed")
-    expect(results["EarlyReturnDistance proves #distance"][1]).to eq("RSpec::Expectations::ExpectationNotMetError")
+    expect(results["EarlyReturnDistance proves #distance"][1]).to eq("RSpecLean::VerificationError")
   end
 end
 
@@ -124,7 +127,7 @@ RSpec.describe "Integration with Minitest only" do
     expect(results).to eq(MINITEST_RESULTS)
     expect(output).to include("Verification unproved for OffByOneCalculator#increment",
                               "Verification unproved for WrongKeywordCalculator.difference",
-                              "Verification unsupported for EarlyReturnDistance#distance",
+                              "Verification unproved for EarlyReturnDistance#distance",
                               "Verification unproved for TripledList#doubled",
                               "Verification unproved for EmptyTrapList#total",
                               "Verification unsupported for DestructiveList#doubled")
@@ -132,11 +135,11 @@ RSpec.describe "Integration with Minitest only" do
 
   it "reports a missing Lean as an error, not a failure or a pass" do
     results, output = IntegrationProcess.minitest(env: missing_lean)
-    expect(results.values_at("test_distance", "test_off_by_one", "test_trapped_distance",
+    expect(results.values_at("test_distance", "test_off_by_one", "test_trapped_distance", "test_early_return",
                              "test_class_method_shift", "test_eigenclass_difference",
                              "test_module_function_clamp_nonneg", "test_wrong_keyword_expectation")).to all(eq("E"))
     expect(results.values_at("test_list_doubled", "test_list_tripled")).to eq(%w[E E])
-    expect(results.values_at("test_early_return", "test_list_destructive", "test_ordinary")).to eq(%w[F F .])
+    expect(results.values_at("test_list_destructive", "test_ordinary")).to eq(%w[F .])
     expect(output).to include("RSpecLean::VerificationError: Lean is not available")
   end
 end

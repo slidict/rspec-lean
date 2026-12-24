@@ -34,7 +34,7 @@ RSpec.describe RSpecLean::IR, "array types" do
   it "maps [Integer] to the array type and any other element type to unsupported" do
     expect(ir.type_for([Integer])).to eq(:integer_array)
     expect(ir.type_for(Integer)).to eq(:integer)
-    [[String], [Integer, Integer], [], [[Integer]], String].each do |klass|
+    [[String], [Integer, Integer], [], [[Integer]], Float].each do |klass|
       expect(ir.type_for(klass)).to be_a(ir::Unsupported)
     end
     expect(ir.type_for([String]).ruby_class).to eq(Array)
