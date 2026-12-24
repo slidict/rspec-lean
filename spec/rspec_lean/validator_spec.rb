@@ -441,6 +441,14 @@ RSpec.describe RSpecLean::Analyzer::Validator, "value boundaries" do
       expect { proof(:increment, body) }.to raise_error(RSpecLean::SpecificationError)
     end
   end
+
+  it "rejects a Minitest assert_equal whose expected value may be nil" do
+    ["assert_equal(nil, num)", "assert_equal(nil, nil)", "assert_equal((num > 0 ? 1 : nil), num)"].each do |body|
+      expect { proof(:increment, body, :minitest) }.to raise_error(RSpecLean::SpecificationError, /assert_equal/)
+    end
+    expect(proof(:increment, "assert_equal(num, (num > 0 ? num : nil))", :minitest)).to be_a(RSpecLean::IR::Theorem)
+    expect(proof(:increment, "assert_nil((num > 0 ? nil : nil))", :minitest)).to be_a(RSpecLean::IR::Theorem)
+  end
 end
 
 # Class with custom initialize, both instance and class methods, and keyword parameters.

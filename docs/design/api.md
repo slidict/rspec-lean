@@ -342,6 +342,8 @@ end
 - RSpec `be(true)`, `be(false)`, `be(nil)` use singleton identity, equivalent
   to value equality in this domain. `be_nil` and Minitest `assert_nil` check
   exactly nil. String identity and other uses of `be(value)` are unsupported.
+  Minitest 6 fails `assert_equal` whenever the expected value is nil, so an
+  expected value whose type includes nil is unsupported. Use `assert_nil`.
 - A pure helper that decides whether a marker equals a literal or formats a
   heading from an already classified token can be checked independently.
   Scanning lines, regex matching, loops and ActiveSupport predicates remain

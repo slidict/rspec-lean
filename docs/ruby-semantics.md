@@ -31,7 +31,8 @@ values. A skipped assignment preserves the earlier value `b0`, as in
 `b = if c then x else b0 end`. The front end rejects a read if any path
 leaves the local unassigned.
 
-For each assertion, prove `guarded condition claim` for every input.
+For each assertion, prove `guarded condition claim` for every declared input.
+For `String` these are the [plain strings](design/api.md#strings-booleans-and-optional-results).
 The claim must be true whenever the branch condition holds. Use true
 for unconditional claims. Separately prove `reachable` for the branch
 condition over inputs so an impossible guard cannot pass verification.

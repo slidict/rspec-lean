@@ -158,10 +158,20 @@ module RSpecLean
         case node.name
         when :assert then expression(args.first)
         when :assert_nil then nil_claim(args.first, node)
-        when :assert_equal then equality(args.last, args.first, node)
+        when :assert_equal then assert_equal_claim(args.first, args.last, node)
         when :assert_operator then comparison(args[1].unescaped.to_sym, args.first, args.last, node)
         else reject_node(node)
         end
+      end
+
+      # Minitest 6 fails assert_equal whenever the expected value is nil, and
+      # Minitest 5 deprecates it. An expected value that may be nil is therefore
+      # unsupported; assert_nil states that claim.
+      def assert_equal_claim(expected, actual, node)
+        type = expression(expected).type
+        reject_node(node) if type == IR::NIL_TYPE || IR::OPTIONAL.value?(type)
+
+        equality(actual, expected, node)
       end
 
       def expectation(node, matcher)
