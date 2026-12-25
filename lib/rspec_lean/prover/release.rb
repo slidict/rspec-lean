@@ -8,7 +8,7 @@ module RSpecLean
     # toolchain shipped in `lean-toolchain`.
     module Release
       # Release asset metadata for one host platform.
-      Asset = Data.define(:version, :platform, :filename, :url, :sha256, :binary_relative_path)
+      Asset = Data.define(:version, :platform, :filename, :url, :sha256, :binary_relative_path, :runtime_sha256)
 
       BASE_URL = "https://github.com/leanprover/lean4/releases/download"
       # Lean 4 release pinned in lean-toolchain (leanprover/lean4:v<release>).
@@ -20,6 +20,16 @@ module RSpecLean
         "linux" => "989267d989e6fa830df3106dc5fccddc97abf63e3ad9e19e697f47df62e5094c",
         "linux_aarch64" => "8cb24d17a0aeab2d3d81b2113e31775e5130a5b0da61afd6f1f1675371ca2f21",
         "windows" => "9d68c16e1b2c98cc7ffd6540ffaa1c4bc58cb0690263a7d7c892fe9d329df463"
+      }.freeze
+      # SHA-256 digests of the RuntimeManifest records built from each archive
+      # above after extraction. A cached toolchain must still match them every
+      # time it is used.
+      RUNTIME_DIGESTS = {
+        "darwin" => "f689f2cd09a87e65218ecb1a39967c8949e166e07eacf6521e3e36eedece060a",
+        "darwin_aarch64" => "281cab3e20535060110d6a354330056092901ee9f34a554b778a257ae03727a9",
+        "linux" => "3f5a41687aac93f5e43ab3f5834d4ca8e87bdc223743e684a5234a50d93b4d91",
+        "linux_aarch64" => "00dcd3747c7c5fc92358cfdbca36d6c43067982643d068d97e5db92d6be960a9",
+        "windows" => "a68b1ba3b23073c54c2112df9e08d8f919a9e14d91a80b326bcee5d4056728c3"
       }.freeze
 
       module_function
@@ -45,12 +55,13 @@ module RSpecLean
       def asset_for(platform_name, toolchain_name:)
         version = version_from_toolchain(toolchain_name)
         sha256 = version == PINNED_RELEASE ? ASSETS[platform_name] : nil
-        return nil unless sha256
+        runtime_sha256 = RUNTIME_DIGESTS[platform_name]
+        return nil unless sha256 && runtime_sha256
 
         filename = "lean-#{version}-#{platform_name}.zip"
         binary = platform_name == "windows" ? "bin/lean.exe" : "bin/lean"
         Asset.new(version:, platform: platform_name, filename:, url: "#{BASE_URL}/v#{version}/#{filename}",
-                  sha256:, binary_relative_path: binary)
+                  sha256:, binary_relative_path: binary, runtime_sha256:)
       end
 
       def for_current_platform(toolchain_name:, host_os: RbConfig::CONFIG["host_os"],

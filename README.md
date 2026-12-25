@@ -25,11 +25,26 @@ cache directory (`$XDG_CACHE_HOME/rspec-lean` or `~/.cache/rspec-lean` on Linux,
 `~/Library/Caches/rspec-lean` on macOS, `%LOCALAPPDATA%\rspec-lean` on Windows,
 overridable with `RSPEC_LEAN_CACHE_DIR` or `config.cache_dir`).
 
+`config.timeout` limits each Lean run only. The first-time download is limited
+separately by `config.download_timeout` (seconds; `nil`, the default, sets no
+overall limit, though each connection still times out when idle). When the
+download does not finish in time, the specification reports `lean_unavailable`.
+
+Each time a cached toolchain is used, rspec-lean hashes the Lean executable,
+its shared libraries and the prelude modules again and compares them, together
+with the names of the files in the directories the dynamic loader searches,
+with a digest pinned in the gem. A cache whose files were changed is downloaded
+again, or reported as `lean_unavailable` when downloading is disabled. This
+adds roughly one second per Lean run. The check cannot stop a file being
+replaced between the check and the start of Lean, so a shared cache should
+still be writable only by trusted users.
+
 For offline CI environments without network access during test runs, pre-fetch
 the toolchain into a cached directory or point to an installed binary:
 
 ```sh
-# Pre-populate the cache during image build or a networked setup step:
+# Pre-populate the cache during image build or a networked setup step
+# (RSpecLean.install_lean!(download_timeout: 600) limits the download):
 RSPEC_LEAN_CACHE_DIR=/opt/rspec-lean-cache bundle exec ruby -rrspec_lean -e 'puts RSpecLean.install_lean!'
 
 # Run tests offline against the pre-populated cache:

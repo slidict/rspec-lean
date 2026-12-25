@@ -32,9 +32,10 @@ module RSpecLean
     # Downloads (if not already cached), verifies against the pinned SHA-256
     # checksum, and extracts the official Lean 4 toolchain, returning the path
     # to the `lean` executable. Useful for pre-populating a cache before
-    # offline CI runs.
-    def install_lean!(cache_dir: configuration.cache_dir)
-      Prover::Toolchain.install!(cache_dir:)
+    # offline CI runs. `download_timeout` (seconds, nil for no overall limit)
+    # bounds the download and extraction.
+    def install_lean!(cache_dir: configuration.cache_dir, download_timeout: configuration.download_timeout)
+      Prover::Toolchain.install!(cache_dir:, download_timeout:)
     end
 
     def verify(spec)

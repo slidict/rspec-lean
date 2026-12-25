@@ -18,18 +18,18 @@ module RSpecLean
       module_function
 
       # Returns [:run, path] or [:missing, message].
-      def resolve(lean, auto_download: nil, cache_dir: nil, downloader: nil)
+      def resolve(lean, auto_download: nil, cache_dir: nil, downloader: nil, download_timeout: nil)
         path = locate(lean)
-        return resolve_installed(lean, path, auto_download:, cache_dir:, downloader:) if path
-        return [:run, lean] unless default_command?(lean)
+        return [:run, lean] if !path && !default_command?(lean)
 
-        resolve_cached_or_download(lean, auto_download:, cache_dir:, downloader:)
+        downloads = { auto_download:, cache_dir:, downloader:, download_timeout: }
+        path ? resolve_installed(lean, path, **downloads) : resolve_cached_or_download(lean, **downloads)
       end
 
       # Downloads, verifies and caches the pinned Lean release, returning the
       # path to the lean executable.
-      def install!(cache_dir: nil, downloader: nil)
-        build_downloader(cache_dir:, downloader:).install!
+      def install!(cache_dir: nil, downloader: nil, download_timeout: nil)
+        build_downloader(cache_dir:, downloader:, download_timeout:).install!
       end
 
       # elan's directory name for a toolchain: "/" becomes "--" and ":" becomes "---".
@@ -66,11 +66,11 @@ module RSpecLean
         auto_download != false && !Downloader.offline?
       end
 
-      def build_downloader(cache_dir:, downloader:)
-        downloader || Downloader.new(toolchain_name: NAME, cache_dir:)
+      def build_downloader(cache_dir:, downloader:, download_timeout: nil)
+        downloader || Downloader.new(toolchain_name: NAME, cache_dir:, download_timeout:)
       end
 
-      def resolve_installed(lean, path, auto_download:, cache_dir:, downloader:)
+      def resolve_installed(lean, path, **downloads)
         return [:run, lean] unless elan_proxy?(path)
 
         binary = File.join(File.dirname(path, 2), "toolchains", directory, "bin", File.basename(path))
@@ -79,15 +79,19 @@ module RSpecLean
         missing = "Lean toolchain #{NAME} is not installed; run `elan toolchain install #{NAME}`"
         return [:missing, missing] unless default_command?(lean)
 
-        resolve_cached_or_download(lean, auto_download:, cache_dir:, downloader:, fallback_missing: missing)
+        resolve_cached_or_download(lean, **downloads, fallback_missing: missing)
       end
 
-      def resolve_cached_or_download(lean, auto_download:, cache_dir:, downloader:, fallback_missing: nil)
-        client = build_downloader(cache_dir:, downloader:)
+      # A cached toolchain that fails verification is downloaded again when
+      # allowed, and otherwise reported instead of being run.
+      def resolve_cached_or_download(lean, auto_download:, cache_dir:, downloader:, download_timeout:,
+                                     fallback_missing: nil)
+        client = build_downloader(cache_dir:, downloader:, download_timeout:)
         cached = client.cached_binary
         return [:run, cached] if cached
 
         unless auto_download_enabled?(auto_download)
+          return [:missing, client.rejection] if client.rejection
           return fallback_missing ? [:missing, fallback_missing] : [:run, lean]
         end
 

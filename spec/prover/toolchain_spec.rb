@@ -50,7 +50,7 @@ RSpec.describe RSpecLean::Prover::Toolchain, "auto-download" do
   end
 
   it "does not auto-download when RSPEC_LEAN_OFFLINE=1 or given an explicit lean path" do
-    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil)
+    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil, rejection: nil)
     expect(downloader).not_to receive(:install!)
     expect(described_class.resolve("/explicit/missing/lean", downloader:)).to eq([:run, "/explicit/missing/lean"])
     original_path = ENV.fetch("PATH")
@@ -80,6 +80,17 @@ RSpec.describe RSpecLean::Prover::Toolchain, "precedence and errors" do
     ensure
       ENV["PATH"] = original
     end
+  end
+
+  it "reports a cached toolchain that failed verification instead of running it when offline" do
+    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil, rejection: "failed verification")
+    expect(downloader).not_to receive(:install!)
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "/nonexistent"
+    expect(described_class.resolve("lean", auto_download: false, downloader:))
+      .to eq([:missing, "failed verification"])
+  ensure
+    ENV["PATH"] = original
   end
 
   it "reports a download or checksum failure as missing" do

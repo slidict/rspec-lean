@@ -21,7 +21,9 @@ module RSpecLean
       # Bytes kept from each output stream. More than this means Lean misbehaved.
       OUTPUT_LIMIT = 1024**2
 
-      def initialize(timeout: 10, lean: "lean", auto_download: nil, cache_dir: nil)
+      # `timeout` limits each Lean run. `download_timeout` separately limits a
+      # first-time download of Lean (nil: no overall limit).
+      def initialize(timeout: 10, lean: "lean", auto_download: nil, cache_dir: nil, download_timeout: nil)
         raise ArgumentError unless timeout.positive?
 
         @timeout = timeout
@@ -29,6 +31,7 @@ module RSpecLean
         @lean = lean.match?(%r{[/\\]}) ? File.expand_path(lean) : lean
         @auto_download = auto_download
         @cache_dir = cache_dir
+        @download_timeout = DownloadDeadline.validate!(download_timeout)
       end
 
       def run(theorem)
@@ -79,7 +82,8 @@ module RSpecLean
       end
 
       def execute(dir, source)
-        kind, lean = Toolchain.resolve(@lean, auto_download: @auto_download, cache_dir: @cache_dir)
+        kind, lean = Toolchain.resolve(@lean, auto_download: @auto_download, cache_dir: @cache_dir,
+                                              download_timeout: @download_timeout)
         return Result.new(:lean_unavailable, nil, "", lean, nil) if kind == :missing
 
         pid = Process.spawn({ "ELAN_TOOLCHAIN" => Toolchain::NAME }, [lean, "lean"], "-j1", "Proof.lean",

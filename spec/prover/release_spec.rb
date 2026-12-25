@@ -10,6 +10,8 @@ RSpec.describe RSpecLean::Prover::Release, "pinned checksums" do
     expect(described_class::ASSETS.keys)
       .to contain_exactly("darwin", "darwin_aarch64", "linux", "linux_aarch64", "windows")
     expect(described_class::ASSETS.values).to all(match(/\A[0-9a-f]{64}\z/))
+    expect(described_class::RUNTIME_DIGESTS.keys).to match_array(described_class::ASSETS.keys)
+    expect(described_class::RUNTIME_DIGESTS.values).to all(match(/\A[0-9a-f]{64}\z/))
   end
 
   it "builds the official GitHub Release asset metadata per platform" do

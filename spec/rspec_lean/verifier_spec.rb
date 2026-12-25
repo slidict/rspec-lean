@@ -145,8 +145,24 @@ end
 RSpec.describe RSpecLean::Configuration do
   it "defaults to the Lean pipeline with the lean executable and a 10 second limit" do
     config = described_class.new
-    expect([config.lean, config.timeout]).to eq(["lean", 10])
+    expect([config.lean, config.timeout, config.download_timeout]).to eq(["lean", 10, nil])
     expect(config.verifier).to respond_to(:call)
+  end
+
+  it "passes download_timeout to the runner separately from timeout" do
+    config = described_class.new
+    config.lean = "/nonexistent/lean"
+    config.download_timeout = 120
+    allow(RSpecLean::Prover::Runner).to receive(:new).and_call_original
+    config.verifier.call(RSpecLean::Dsl::Specification.build(
+                           target: Calculator, method_name: :increment, parameters: { a: Integer },
+                           body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
+                         ))
+    expect(RSpecLean::Prover::Runner).to have_received(:new).with(hash_including(timeout: 10, download_timeout: 120))
+  end
+
+  it "rejects a download_timeout that is not a positive number" do
+    expect { RSpecLean::Prover::Runner.new(download_timeout: 0) }.to raise_error(ArgumentError, /download_timeout/)
   end
 
   it "builds the runner from the current settings for each verification" do

@@ -216,8 +216,10 @@ module RSpecLean
       SYMLINK_MASK = 0o170000
       SYMLINK_TYPE = 0o120000
 
-      def self.extract(archive_path, destination, strip_components: 0)
-        new(archive_path, destination, strip_components:).extract
+      # The optional block runs before each entry, so a caller can abort a long
+      # extraction by raising from it.
+      def self.extract(archive_path, destination, strip_components: 0, &)
+        new(archive_path, destination, strip_components:).extract(&)
       end
 
       def initialize(archive_path, destination, strip_components: 0)
@@ -229,7 +231,10 @@ module RSpecLean
       def extract
         FileUtils.mkdir_p(@destination)
         File.open(@archive_path, "rb") do |io|
-          ZipCentralDirectory.read(io).each { |entry| extract_entry(io, entry) }
+          ZipCentralDirectory.read(io).each do |entry|
+            yield if block_given?
+            extract_entry(io, entry)
+          end
         end
       end
 

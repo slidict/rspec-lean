@@ -28,8 +28,10 @@ through its strategy, so Lean proves the strategy's source, not the generated
 `RSpecLean.Ruby` statements (see [Lean proofs](../prover.md)). `config.lean` names the Lean executable
 (default `lean` on PATH; if absent, the pinned official release is automatically
 downloaded, SHA-256 verified, and cached in `config.cache_dir` / `RSPEC_LEAN_CACHE_DIR`
-unless `config.auto_download = false` or `RSPEC_LEAN_OFFLINE=1`), `config.timeout`
-limits each Lean run in seconds (default 10), and `RSpecLean.install_lean!`
+unless `config.auto_download = false` or `RSPEC_LEAN_OFFLINE=1`, and its loaded files are
+hashed again against a pinned digest each time it is used), `config.timeout`
+limits each Lean run in seconds (default 10), `config.download_timeout` limits a
+first-time download in seconds (default `nil`, no overall limit), and `RSpecLean.install_lean!`
 pre-populates the cache for offline CI. Only the prover starts processes or writes temporary files.
 
 Both gems ship `lib/rspec_lean`. `require "rspec_lean"` loads neither framework.

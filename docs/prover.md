@@ -18,14 +18,31 @@ Proofs run on the toolchain in the gem's `lean-toolchain` file. Resolution order
    pinned toolchain), the runner checks its verified user cache directory
    (`RSPEC_LEAN_CACHE_DIR`, or the OS cache directory under `rspec-lean`) for
    a cached toolchain whose `.rspec-lean-sha256` marker matches the gem's
-   pinned SHA-256 digest.
+   pinned SHA-256 digest. On every lookup it also rebuilds the per-file
+   records of the files a proof run can load (`RuntimeManifest`: the lean
+   executable, shared libraries and `Init` prelude modules by content, and
+   every file name in `bin`, `lib` and `lib/lean`, where the dynamic loader
+   searches) and compares their digest with the one pinned in the gem for the
+   platform. A cache that fails this check is downloaded again, or reported as
+   `lean_unavailable` with the changed file when downloading is disabled.
+   The records written at install time (`.rspec-lean-files`) only name the
+   changed file; trust comes from the pinned digest. A file replaced between
+   the check and the start of Lean is not detected, so a shared cache must
+   still be writable only by trusted users.
 4. If not yet cached and auto-download is enabled (default unless
    `RSPEC_LEAN_OFFLINE=1` or `auto_download: false`), the runner downloads the
    official Lean 4 `.zip` release over HTTPS, verifies its SHA-256 digest
    against the checksum pinned in the gem, extracts it into a staging directory
    using Ruby's standard `zlib`, and atomically moves it into the cache.
    Archives whose SHA-256 does not match are discarded immediately and never
-   extracted or cached.
+   extracted or cached, and an extracted tree whose runtime records do not
+   match the pinned digest is not cached either.
+
+`timeout` limits each Lean run only. `download_timeout` (default `nil`, no
+overall limit) separately limits a first-time install: waiting for another
+process that is installing into the same cache, the download and the
+extraction. A download that runs out of time is removed and reported as
+`lean_unavailable`.
 
 For offline CI, pre-warm the cache with `RSpecLean.install_lean!` (using
 `RSPEC_LEAN_CACHE_DIR` or `config.cache_dir`) and run tests with
