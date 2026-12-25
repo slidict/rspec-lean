@@ -4,13 +4,35 @@ Pass an IR theorem to `RSpecLean::Prover::Runner.new.run(theorem)`.
 Use an installed Lean 4 executable on PATH or set `lean:` to its binary.
 Relative paths resolve when the runner is constructed.
 
-Proofs run on the toolchain in the gem's `lean-toolchain` file. When `lean`
-is an elan proxy, the runner starts that toolchain's own binary from the elan
-home instead of the proxy, so no toolchain is chosen from the directory or its
-parents and nothing is downloaded. If the toolchain is not installed, the
-result is `lean_unavailable`; install it with `elan toolchain install`. The
-work directory also gets that `lean-toolchain` file, and the child gets
-`ELAN_TOOLCHAIN` set to it. Any other binary runs as given.
+Proofs run on the toolchain in the gem's `lean-toolchain` file. Resolution order:
+
+1. An explicit `lean:` path (containing `/` or `\`) is never auto-downloaded.
+   When it points to an elan proxy, the runner starts the pinned toolchain's
+   own binary from that elan home (or reports `lean_unavailable` if that
+   toolchain is missing); any other explicit binary runs as given.
+2. With the default `lean` command, an executable on `PATH` is used first.
+   When it is an elan proxy, the runner uses that elan home's pinned toolchain
+   binary instead of the proxy so elan never selects another directory's
+   toolchain or downloads implicitly.
+3. When `lean` is not found on `PATH` (or an elan proxy on `PATH` lacks the
+   pinned toolchain), the runner checks its verified user cache directory
+   (`RSPEC_LEAN_CACHE_DIR`, or the OS cache directory under `rspec-lean`) for
+   a cached toolchain whose `.rspec-lean-sha256` marker matches the gem's
+   pinned SHA-256 digest.
+4. If not yet cached and auto-download is enabled (default unless
+   `RSPEC_LEAN_OFFLINE=1` or `auto_download: false`), the runner downloads the
+   official Lean 4 `.zip` release over HTTPS, verifies its SHA-256 digest
+   against the checksum pinned in the gem, extracts it into a staging directory
+   using Ruby's standard `zlib`, and atomically moves it into the cache.
+   Archives whose SHA-256 does not match are discarded immediately and never
+   extracted or cached.
+
+For offline CI, pre-warm the cache with `RSpecLean.install_lean!` (using
+`RSPEC_LEAN_CACHE_DIR` or `config.cache_dir`) and run tests with
+`RSPEC_LEAN_OFFLINE=1` (or pass an explicit `lean:` path).
+
+The work directory also gets the pinned `lean-toolchain` file, and the child
+gets `ELAN_TOOLCHAIN` set to it.
 
 The strategy encodes symbols, represents Boolean values as `Bool`, and
 casts `Int.natAbs` to an integer for absolute value. It models UTF-8 strings

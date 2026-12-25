@@ -29,6 +29,14 @@ module RSpecLean
       @configuration = Configuration.new
     end
 
+    # Downloads (if not already cached), verifies against the pinned SHA-256
+    # checksum, and extracts the official Lean 4 toolchain, returning the path
+    # to the `lean` executable. Useful for pre-populating a cache before
+    # offline CI runs.
+    def install_lean!(cache_dir: configuration.cache_dir)
+      Prover::Toolchain.install!(cache_dir:)
+    end
+
     def verify(spec)
       raise SpecificationError, "expected an RSpecLean::Specification" unless spec.is_a?(Specification)
       unless spec.parameters.each_value.all? { |type| IR.type_for(type).is_a?(Symbol) }

@@ -21,12 +21,14 @@ module RSpecLean
       # Bytes kept from each output stream. More than this means Lean misbehaved.
       OUTPUT_LIMIT = 1024**2
 
-      def initialize(timeout: 10, lean: "lean")
+      def initialize(timeout: 10, lean: "lean", auto_download: nil, cache_dir: nil)
         raise ArgumentError unless timeout.positive?
 
         @timeout = timeout
         lean = File.path(lean)
         @lean = lean.match?(%r{[/\\]}) ? File.expand_path(lean) : lean
+        @auto_download = auto_download
+        @cache_dir = cache_dir
       end
 
       def run(theorem)
@@ -34,15 +36,16 @@ module RSpecLean
         return Result.new(:unsupported, nil, "", "", nil) unless source
         return Result.new(:forbidden, nil, "", "", nil) if source.match?(FORBIDDEN)
 
-        within_workspace do |dir|
-          File.write("#{dir}/Proof.lean", source)
-          File.write("#{dir}/lean-toolchain", "#{Toolchain::NAME}\n")
-          result = execute(dir, source)
-          check_instance(result, theorem)
-        end
+        within_workspace { |dir| check_instance(run_in(dir, source), theorem) }
       end
 
       private
+
+      def run_in(dir, source)
+        File.write("#{dir}/Proof.lean", source)
+        File.write("#{dir}/lean-toolchain", "#{Toolchain::NAME}\n")
+        execute(dir, source)
+      end
 
       # A failed cleanup never replaces the result or an exception already raised.
       # On Windows a file still held open by Lean cannot be removed.
@@ -76,7 +79,7 @@ module RSpecLean
       end
 
       def execute(dir, source)
-        kind, lean = Toolchain.resolve(@lean)
+        kind, lean = Toolchain.resolve(@lean, auto_download: @auto_download, cache_dir: @cache_dir)
         return Result.new(:lean_unavailable, nil, "", lean, nil) if kind == :missing
 
         pid = Process.spawn({ "ELAN_TOOLCHAIN" => Toolchain::NAME }, [lean, "lean"], "-j1", "Proof.lean",
@@ -119,9 +122,7 @@ module RSpecLean
 
       def windows? = File::ALT_SEPARATOR == "\\"
 
-      def capped(resource, requested)
-        [requested, Process.getrlimit(resource).last].min
-      end
+      def capped(resource, requested) = [requested, Process.getrlimit(resource).last].min
 
       def classify(status, output, source)
         return :crashed unless [0, 1].include?(status.exitstatus)

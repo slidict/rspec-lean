@@ -15,8 +15,28 @@ The engine ships in both gems from the first release after the placeholder
 0.0.1; check the versions with `gem list --remote --all rspec-lean` (or
 `minitest-lean`).
 
-Both need a Lean 4 toolchain: the one in [`lean-toolchain`](lean-toolchain),
-installed with elan. Having both gems in one bundle (or installed side by side)
+Both run proofs with the Lean 4 toolchain pinned in [`lean-toolchain`](lean-toolchain).
+If `lean` is already on `PATH` (including an elan installation that has the pinned
+toolchain) or configured via `RSpecLean.configure { |c| c.lean = ... }`, that
+executable is used as before. Otherwise, the gem automatically downloads the
+official Lean 4 release archive for the host platform, verifies its SHA-256
+digest against the checksum pinned in the gem, and caches it under the user's
+cache directory (`$XDG_CACHE_HOME/rspec-lean` or `~/.cache/rspec-lean` on Linux,
+`~/Library/Caches/rspec-lean` on macOS, `%LOCALAPPDATA%\rspec-lean` on Windows,
+overridable with `RSPEC_LEAN_CACHE_DIR` or `config.cache_dir`).
+
+For offline CI environments without network access during test runs, pre-fetch
+the toolchain into a cached directory or point to an installed binary:
+
+```sh
+# Pre-populate the cache during image build or a networked setup step:
+RSPEC_LEAN_CACHE_DIR=/opt/rspec-lean-cache bundle exec ruby -rrspec_lean -e 'puts RSpecLean.install_lean!'
+
+# Run tests offline against the pre-populated cache:
+RSPEC_LEAN_OFFLINE=1 RSPEC_LEAN_CACHE_DIR=/opt/rspec-lean-cache bundle exec rspec
+```
+
+Having both gems in one bundle (or installed side by side)
 needs the same version of each, even if you load only one adapter: Ruby loads
 the shared engine once, from whichever gem comes first on the load path, and an
 adapter whose version differs raises `RSpecLean::Error` when it loads.

@@ -26,8 +26,11 @@ then checks that the IR can be expressed as Lean statements
 `RSpecLean::Prover::Runner` receives the IR theorem and translates it itself
 through its strategy, so Lean proves the strategy's source, not the generated
 `RSpecLean.Ruby` statements (see [Lean proofs](../prover.md)). `config.lean` names the Lean executable
-(default `lean` on PATH) and `config.timeout` limits each Lean run in seconds
-(default 10). Only the prover starts processes or writes temporary files.
+(default `lean` on PATH; if absent, the pinned official release is automatically
+downloaded, SHA-256 verified, and cached in `config.cache_dir` / `RSPEC_LEAN_CACHE_DIR`
+unless `config.auto_download = false` or `RSPEC_LEAN_OFFLINE=1`), `config.timeout`
+limits each Lean run in seconds (default 10), and `RSpecLean.install_lean!`
+pre-populates the cache for offline CI. Only the prover starts processes or writes temporary files.
 
 Both gems ship `lib/rspec_lean`. `require "rspec_lean"` loads neither framework.
 `require "rspec/lean"` loads RSpec and `rspec_lean/adapters/rspec`;
