@@ -106,6 +106,12 @@ RSpec.describe RSpecLean::Prover::Downloader, "verification" do
 end
 
 RSpec.describe RSpecLean::Prover::Downloader, ".default_cache_dir" do
+  it "reports a missing home directory as a download error" do
+    allow(Dir).to receive(:home).and_raise(ArgumentError, "couldn't find login name")
+    expect { described_class.default_cache_dir(env: {}, host_os: "linux") }
+      .to raise_error(described_class::Error, /RSPEC_LEAN_CACHE_DIR/)
+  end
+
   it "resolves cache paths across platforms and environment overrides" do
     expect(described_class.default_cache_dir(env: { "RSPEC_LEAN_CACHE_DIR" => "/custom/cache" }))
       .to eq(File.expand_path("/custom/cache"))

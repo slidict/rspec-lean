@@ -67,3 +67,31 @@ RSpec.describe RSpecLean::Prover::ZipExtractor, "safety" do
     end
   end
 end
+
+RSpec.describe RSpecLean::Prover::ZipExtractor, "chained symlinks" do
+  it "rejects a symlink that escapes through an earlier symlink" do
+    Dir.mktmpdir do |dir|
+      archive = File.join(dir, "chain.zip")
+      dest = File.join(dir, "out")
+      ZipBuilder.write(archive, [
+                         { name: "root/s", data: ".", method: 0, mode: 0o120777 },
+                         { name: "root/s/x", data: "..", method: 0, mode: 0o120777 },
+                         { name: "root/x/evil", data: "pwned", method: 0, mode: 0o100644 }
+                       ])
+      expect { described_class.extract(archive, dest, strip_components: 1) }
+        .to raise_error(described_class::Error, /escapes destination/)
+      expect(File.exist?(File.join(dir, "evil"))).to be(false)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Prover::ZipExtractor, "malformed archives" do
+  it "rejects a truncated end-of-central-directory record" do
+    Dir.mktmpdir do |dir|
+      archive = File.join(dir, "truncated.zip")
+      File.binwrite(archive, ("\0" * 32).b + "PK\x05\x06".b)
+      expect { described_class.extract(archive, File.join(dir, "out")) }
+        .to raise_error(described_class::Error, /Truncated/)
+    end
+  end
+end

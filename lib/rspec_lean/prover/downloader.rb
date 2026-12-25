@@ -8,6 +8,7 @@ require "rbconfig"
 require "tmpdir"
 require "uri"
 require_relative "../errors"
+require_relative "../version"
 require_relative "release"
 require_relative "zip_extractor"
 
@@ -32,6 +33,8 @@ module RSpecLean
         perform_get(uri) { |response| handle_response(response, uri, redirects_left, &) }
       rescue Downloader::Error
         raise
+      rescue URI::Error => e
+        raise Downloader::Error, "Invalid Lean download URL: #{e.message}"
       rescue *NETWORK_ERRORS => e
         raise Downloader::Error, "Failed to download #{@label}: #{e.class}: #{e.message}"
       end
@@ -95,15 +98,22 @@ module RSpecLean
         local_app_data = env["LOCALAPPDATA"].to_s.strip
         return File.join(local_app_data, "rspec-lean") unless local_app_data.empty?
 
-        File.join(home || Dir.home, ".cache", "rspec-lean")
+        File.join(home || home_dir, ".cache", "rspec-lean")
       end
 
       def unix_cache_dir(env:, darwin:, home:)
         xdg = env["XDG_CACHE_HOME"].to_s.strip
         return File.join(File.expand_path(xdg), "rspec-lean") unless xdg.empty?
 
-        base = home || Dir.home
+        base = home || home_dir
         File.join(base, darwin ? "Library/Caches" : ".cache", "rspec-lean")
+      end
+
+      def home_dir
+        Dir.home
+      rescue ArgumentError => e
+        raise Downloader::Error, "Cannot determine the rspec-lean cache directory (#{e.message}); " \
+                                 "set #{CACHE_DIR_ENV} or config.cache_dir"
       end
 
       def offline?(env: ENV) = env[OFFLINE_ENV].to_s.strip == "1"
@@ -152,6 +162,8 @@ module RSpecLean
         return cached_binary if cached_binary
 
         with_lock { cached_binary || download_and_install! }
+      rescue SystemCallError, NotImplementedError => e
+        raise Error, "Failed to install #{@asset.filename} into #{toolchain_dir}: #{e.message}"
       end
 
       private

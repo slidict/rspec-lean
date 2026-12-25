@@ -38,8 +38,14 @@ module RSpecLean
 
         tail, base = read_tail(size)
         pos = tail.rindex(EOCD_SIG) or raise ZipExtractor::Error, "ZIP end-of-central-directory record not found"
+        raise ZipExtractor::Error, "Truncated ZIP end-of-central-directory record" if tail.bytesize - pos < 22
+
         entries, offset = tail.byteslice(pos + 10, 10).unpack("vx4V")
-        entries == 0xFFFF || offset == 0xFFFFFFFF ? read_zip64(base + pos) : [offset, entries]
+        cd_offset, count = entries == 0xFFFF || offset == 0xFFFFFFFF ? read_zip64(base + pos) : [offset, entries]
+        # Each central directory record takes at least 46 bytes.
+        raise ZipExtractor::Error, "ZIP central directory is out of bounds" if cd_offset + (count * 46) > size
+
+        [cd_offset, count]
       end
 
       def read_tail(size)
@@ -283,9 +289,28 @@ module RSpecLean
         link_target = ZipEntryStream.copy(io, entry, +"".b).force_encoding(Encoding::UTF_8)
         raise Error, "Absolute symlink target in ZIP: #{link_target}" if link_target.start_with?("/")
 
-        ensure_within_destination!(File.expand_path(link_target, File.dirname(target)))
+        ensure_link_within_destination!(link_target, target)
         FileUtils.rm_f(target)
         File.symlink(link_target, target)
+      end
+
+      # A lexical check alone is not enough: an earlier symlink entry can make a
+      # later path resolve outside the destination (e.g. "s" -> "." followed by
+      # "s/x" -> ".."). Leading ".." components are resolved against the real
+      # parent directory, and ".." after a named component, which could step
+      # back out through a symlink, is rejected.
+      def ensure_link_within_destination!(link_target, target)
+        parts = link_target.tr("\\", "/").split("/").reject { |part| part.empty? || part == "." }
+        leading = parts.take_while { |part| part == ".." }
+        if parts.drop(leading.size).include?("..")
+          raise Error, "Symlink target with non-leading '..' in ZIP: #{link_target}"
+        end
+
+        root = File.realpath(@destination)
+        resolved = File.expand_path(parts.join("/"), File.realpath(File.dirname(target)))
+        return if resolved == root || resolved.start_with?("#{root}/")
+
+        raise Error, "ZIP symlink escapes destination: #{link_target}"
       end
 
       def extract_file(io, entry, target, relative)
