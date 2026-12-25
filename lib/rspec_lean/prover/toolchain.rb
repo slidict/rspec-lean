@@ -61,10 +61,9 @@ module RSpecLean
         lean == DEFAULT_COMMAND
       end
 
+      # RSPEC_LEAN_OFFLINE=1 disables downloads even when auto_download is true.
       def auto_download_enabled?(auto_download)
-        return auto_download unless auto_download.nil?
-
-        !Downloader.offline?
+        auto_download != false && !Downloader.offline?
       end
 
       def build_downloader(cache_dir:, downloader:)

@@ -193,8 +193,14 @@ module RSpecLean
 
       def install_into_stage!(archive, stage)
         verify_digest!(download_archive(@asset.url, archive))
-        ZipExtractor.extract(archive, stage, strip_components: 1)
+        extract!(archive, stage)
         commit_stage!(stage)
+      end
+
+      def extract!(archive, stage)
+        ZipExtractor.extract(archive, stage, strip_components: 1)
+      rescue ZipExtractor::Error => e
+        raise Error, "Failed to extract #{@asset.filename}: #{e.message}"
       end
 
       def download_archive(url, destination)

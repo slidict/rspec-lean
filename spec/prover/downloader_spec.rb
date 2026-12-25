@@ -83,6 +83,19 @@ RSpec.describe RSpecLean::Prover::Downloader, "verification" do
     end
   end
 
+  it "reports an archive that cannot be extracted as a download error and caches nothing" do
+    Dir.mktmpdir do |dir|
+      archive = File.join(dir, "bad.zip")
+      ZipBuilder.write(archive, [{ name: "root/../../evil", data: "x", method: 0, mode: 0o100644 }])
+      bytes = File.binread(archive)
+      downloader = described_class.new(toolchain_name: toolchain, cache_dir: File.join(dir, "cache"),
+                                       asset: fake_asset(Digest::SHA256.hexdigest(bytes)),
+                                       http_fetcher: ->(_url, &c) { c.call(bytes) })
+      expect { downloader.install! }.to raise_error(described_class::Error, /Failed to extract/)
+      expect(File).not_to exist(downloader.toolchain_dir)
+    end
+  end
+
   it "refuses non-HTTPS download URLs" do
     Dir.mktmpdir do |dir|
       asset = fake_asset("a" * 64, url: "http://example.test/lean.zip")

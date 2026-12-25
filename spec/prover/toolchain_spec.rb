@@ -58,6 +58,7 @@ RSpec.describe RSpecLean::Prover::Toolchain, "auto-download" do
     ENV["PATH"] = "/nonexistent"
     ENV["RSPEC_LEAN_OFFLINE"] = "1"
     expect(described_class.resolve("lean", downloader:)).to eq([:run, "lean"])
+    expect(described_class.resolve("lean", auto_download: true, downloader:)).to eq([:run, "lean"])
   ensure
     ENV["PATH"] = original_path
     ENV["RSPEC_LEAN_OFFLINE"] = original_offline
