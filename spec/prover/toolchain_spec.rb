@@ -34,6 +34,76 @@ RSpec.describe RSpecLean::Prover::Toolchain do
   end
 end
 
+RSpec.describe RSpecLean::Prover::Toolchain, "auto-download" do
+  include FakeProcesses
+
+  it "auto-downloads when lean is missing from PATH and uses cache when offline" do
+    missing = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil, install!: "/cache/bin/lean")
+    cached = instance_double(RSpecLean::Prover::Downloader, cached_binary: "/cache/bin/lean")
+    expect(cached).not_to receive(:install!)
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "/nonexistent"
+    expect(described_class.resolve("lean", downloader: missing)).to eq([:run, "/cache/bin/lean"])
+    expect(described_class.resolve("lean", auto_download: false, downloader: cached)).to eq([:run, "/cache/bin/lean"])
+  ensure
+    ENV["PATH"] = original
+  end
+
+  it "does not auto-download when RSPEC_LEAN_OFFLINE=1 or given an explicit lean path" do
+    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil, rejection: nil)
+    expect(downloader).not_to receive(:install!)
+    expect(described_class.resolve("/explicit/missing/lean", downloader:)).to eq([:run, "/explicit/missing/lean"])
+    original_path = ENV.fetch("PATH")
+    original_offline = ENV.fetch("RSPEC_LEAN_OFFLINE", nil)
+    ENV["PATH"] = "/nonexistent"
+    ENV["RSPEC_LEAN_OFFLINE"] = "1"
+    expect(described_class.resolve("lean", downloader:)).to eq([:run, "lean"])
+    expect(described_class.resolve("lean", auto_download: true, downloader:)).to eq([:run, "lean"])
+  ensure
+    ENV["PATH"] = original_path
+    ENV["RSPEC_LEAN_OFFLINE"] = original_offline
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Toolchain, "precedence and errors" do
+  include FakeProcesses
+
+  it "prefers a user-installed lean on PATH over the downloader" do
+    Dir.mktmpdir do |dir|
+      fake_lean(dir, "exit 0")
+      downloader = instance_double(RSpecLean::Prover::Downloader)
+      expect(downloader).not_to receive(:cached_binary)
+      expect(downloader).not_to receive(:install!)
+      original = ENV.fetch("PATH")
+      ENV["PATH"] = dir
+      expect(described_class.resolve("lean", downloader:)).to eq([:run, "lean"])
+    ensure
+      ENV["PATH"] = original
+    end
+  end
+
+  it "reports a cached toolchain that failed verification instead of running it when offline" do
+    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil, rejection: "failed verification")
+    expect(downloader).not_to receive(:install!)
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "/nonexistent"
+    expect(described_class.resolve("lean", auto_download: false, downloader:))
+      .to eq([:missing, "failed verification"])
+  ensure
+    ENV["PATH"] = original
+  end
+
+  it "reports a download or checksum failure as missing" do
+    downloader = instance_double(RSpecLean::Prover::Downloader, cached_binary: nil)
+    allow(downloader).to receive(:install!).and_raise(RSpecLean::Prover::Downloader::Error, "SHA-256 mismatch")
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "/nonexistent"
+    expect(described_class.resolve("lean", downloader:)).to eq([:missing, "SHA-256 mismatch"])
+  ensure
+    ENV["PATH"] = original
+  end
+end
+
 RSpec.describe RSpecLean::Prover::Runner, "toolchain" do
   include_context "distance"
   include FakeProcesses

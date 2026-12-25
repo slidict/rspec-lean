@@ -305,9 +305,9 @@ RSpec.describe RSpecLean::Prover::Runner, "failure outcomes" do
 
   it "classifies spawn errors without losing diagnostics" do
     allow(Process).to receive(:spawn).and_raise(Errno::EACCES)
-    expect(described_class.new.run(theorem).outcome).to eq(:lean_unavailable)
+    expect(described_class.new(auto_download: false).run(theorem).outcome).to eq(:lean_unavailable)
     allow(Process).to receive(:spawn).and_raise(Errno::EPERM)
-    result = described_class.new.run(theorem)
+    result = described_class.new(auto_download: false).run(theorem)
     expect(result.outcome).to eq(:crashed)
     expect(result.stderr).not_to be_empty
   end
@@ -316,11 +316,13 @@ end
 RSpec.describe RSpecLean::Prover::Runner, "lookup" do
   include_context "distance"
 
-  it "distinguishes missing Lean" do
-    original = ENV.fetch("PATH")
-    ENV["PATH"] = "/nonexistent"
-    expect(described_class.new.run(theorem).outcome).to eq(:lean_unavailable)
-  ensure
-    ENV["PATH"] = original
+  it "distinguishes missing Lean when offline or auto-download is disabled" do
+    Dir.mktmpdir do |cache_dir|
+      original = ENV.fetch("PATH")
+      ENV["PATH"] = "/nonexistent"
+      expect(described_class.new(auto_download: false, cache_dir:).run(theorem).outcome).to eq(:lean_unavailable)
+    ensure
+      ENV["PATH"] = original
+    end
   end
 end
