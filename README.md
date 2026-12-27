@@ -8,6 +8,8 @@ This repository builds two gems that formally verify Ruby methods with
 | `rspec-lean` | [RSpec](https://rspec.info/) | `require "rspec/lean"` | `rspec-core`, `prism` |
 | `minitest-lean` | [Minitest](https://github.com/minitest/minitest) | `require "minitest/lean"` | `minitest`, `prism` |
 
+**Slides:** [16 passing tests, one hidden bug](https://slidict.io/slides/268)
+
 Each gem ships the shared engine (`rspec_lean`) and only its own adapter, so
 neither installs the other framework. Both are released together at one
 version. Add the one for your test framework to your Gemfile, or both.
