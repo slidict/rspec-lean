@@ -17,10 +17,9 @@ module RSpecLean
       # this file loaded.
       JIT_ARRAY = %i[map select filter].to_h { |name| [name, Array.instance_method(name)] }.freeze
       SAME = UnboundMethod.instance_method(:==)
-      # Ruby 4.1 registers BasicObject#=='s C function again on these classes, and
-      # moves String#valid_encoding? to <internal:string>.
+      # Compare owners, names and opcodes without invoking their own equality methods.
+      IDENTITY = BasicObject.instance_method(:equal?)
       RUBY_4_1 = RUBY_VERSION.to_f >= 4.1
-      OWN_EQUALITY = { TrueClass => true, FalseClass => true, NilClass => true }.compare_by_identity.freeze
       # For a C method, MRI hashes the function and arity, but not the owner.
       # Compare the immediate Integer hashes without dispatching Integer#==.
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
@@ -31,17 +30,31 @@ module RSpecLean
       module_function
 
       def intact?
-        return false unless iteration_intact?
+        return false unless references_intact?
 
         integer_intact? && array_intact? && values_intact? && objects_intact? && kernel_intact?
       rescue NameError
         false
       end
 
+      def identical?(left, right) = IDENTITY.bind_call(left, right)
+
+      # MRI uses the same C function for BasicObject#== and #equal?. Check both
+      # against the captured method before using it to recognize other owners.
+      def references_intact?
+        return false if IDENTITY.source_location
+        return false unless SAME.bind_call(IDENTITY, public_method_of(BasicObject, :equal?))
+        return false unless iteration_intact?
+
+        return true unless RUBY_4_1
+
+        SAME.bind_call(IDENTITY, public_method_of(BasicObject, :==))
+      end
+
       # ALL was captured when this file loaded, so it may predate a later patch but
       # not an earlier one.
       def iteration_intact?
-        ALL.owner.equal?(Array) && ALL.original_name == :all? && ALL.source_location.nil?
+        identical?(ALL.owner, Array) && identical?(ALL.original_name, :all?) && ALL.source_location.nil?
       end
 
       def every?(items, &) = ALL.bind_call(items, &)
@@ -52,11 +65,6 @@ module RSpecLean
       end
 
       def objects_intact?
-        # On MRI, BasicObject#== and #equal? share the identity implementation.
-        # Check the reference itself before accepting other owners of ==.
-        return false if RUBY_4_1 && !SAME.bind_call(public_method_of(BasicObject, :==),
-                                                    public_method_of(BasicObject, :equal?))
-
         every?([BasicObject, Object, TrueClass, FalseClass, NilClass]) { |type| builtins?(type, BasicObject, COMMON) }
       end
 
@@ -79,36 +87,44 @@ module RSpecLean
       def builtins?(type, owner, names)
         every?(names) do |name|
           method = public_method_of(type, name)
-          (method.owner.equal?(owner) &&
-            ((method.original_name == name && native?(method)) || jit_array?(type, name, method))) ||
+          (identical?(method.owner, owner) &&
+            ((identical?(method.original_name, name) && native?(method)) || jit_array?(type, name, method))) ||
             own_equality?(type, name, method)
         end
       end
 
       def public_method_of(type, name) = Module.instance_method(:public_instance_method).bind_call(type, name)
 
-      # A native owner and name are not enough: define_method can install another C
-      # method, such as Comparable#==, or a Symbol's proc under this name. Only the
-      # function of BasicObject#==, which objects_intact? also checks, is identity.
+      # Ruby 4.1 registers BasicObject#=='s C function again on these classes.
+      def equality_owner?(type)
+        identical?(type, TrueClass) || identical?(type, FalseClass) || identical?(type, NilClass)
+      end
+
+      # define_method can also install Comparable#== or a Symbol's proc under this name.
       def own_equality?(type, name, method)
-        RUBY_4_1 && name == :== && OWN_EQUALITY.key?(type) && method.owner.equal?(type) &&
-          method.original_name == name && method.source_location.nil? &&
-          IMPLEMENTATION.bind_call(method).equal?(IMPLEMENTATION.bind_call(public_method_of(BasicObject, name)))
+        RUBY_4_1 && identical?(name, :==) && equality_owner?(type) && identical?(method.owner, type) &&
+          identical?(method.original_name, name) && method.source_location.nil? &&
+          identical?(IMPLEMENTATION.bind_call(method), IMPLEMENTATION.bind_call(IDENTITY))
       end
 
       def jit_array?(type, name, method)
         loaded = JIT_ARRAY[name]
-        type.equal?(Array) && loaded && loaded.source_location&.first == "<internal:array>" &&
-          SAME.bind_call(method, loaded)
+        return false unless identical?(type, Array) && loaded&.source_location
+
+        file, = loaded.source_location
+        file == "<internal:array>" && SAME.bind_call(method, loaded)
       end
 
       # A Symbol's proc has no source location either, so where MRI defines
       # String#valid_encoding? as a delegate, only the delegate passes.
       def native?(method)
-        return !(RUBY_4_1 && method.name == :valid_encoding?) if method.source_location.nil?
+        location = method.source_location
+        return false if RUBY_4_1 && identical?(method.name, :valid_encoding?) && location.nil?
+        return true unless location
 
-        file = DELEGATES[method.name]
-        file && method.source_location.first == file && delegate?(method)
+        expected = DELEGATES[method.name]
+        file, = location
+        expected && file == expected && delegate?(method)
       end
 
       # Ruby source cannot compile to this instruction outside MRI's own files, even
@@ -119,21 +135,23 @@ module RSpecLean
         code = RubyVM::InstructionSequence.of(method)
         return false unless code
 
-        call, leave, extra = operations(code)
-        !extra && call.equal?(:opt_invokebuiltin_delegate_leave) && leave.equal?(:leave)
+        *, body = code.to_a
+        delegate_body?(body)
       end
 
-      # Only the checked ALL and destructuring read the instructions: a replaced
-      # Array#grep, #last or #first could make a forged definition look like C.
-      def operations(code)
-        *, body = code.to_a
-        names = []
+      # Ignore line numbers and event markers before destructuring instructions.
+      # Only the checked ALL and destructuring read the arrays.
+      def delegate_body?(body)
+        expected = :opt_invokebuiltin_delegate_leave
         every?(body) do |entry|
+          next true unless entry.is_a?(Array)
+
           name, = entry
-          names = [*names, name] if entry.is_a?(Array)
+          next false unless identical?(name, expected)
+
+          expected = identical?(name, :leave) ? nil : :leave
           true
-        end
-        names
+        end && identical?(expected, nil)
       end
     end
   end

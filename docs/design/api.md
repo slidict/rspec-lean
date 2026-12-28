@@ -418,7 +418,10 @@ Verification verifies method ownership (`target` for instance methods,
 `InstructionSequence` against the parsed `DefNode`, and checks the owners and
 native implementations of Array methods and Integer, String, nil and Boolean
 operators, including inherited equality and negation. It rejects replacements.
-MRI may expose a native numeric operation through a VM delegate to C.
+MRI may expose a native numeric operation through a VM delegate to C. MRI
+4.1 also uses such a delegate for `String#valid_encoding?`. In that version,
+`TrueClass`, `FalseClass` and `NilClass` define `==` directly using the
+same C function as `BasicObject#==`.
 Custom input classes are outside scope.
 
 Proofs concern the loaded method source and rely on faithful translation of

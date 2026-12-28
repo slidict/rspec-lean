@@ -72,7 +72,7 @@ RSpec.describe RSpecLean::Prover::Strategy, "value boundaries" do
   end
 end
 
-# rubocop:disable Metrics/BlockLength
+# rubocop:disable-next Metrics/BlockLength
 RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
   def isolated(script)
     lib = File.expand_path("../../lib", __dir__)
@@ -142,16 +142,22 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     expect(intact_after(script)).to eq("false")
   end
 
+  it "rejects a replacement shared by == and the identity reference" do
+    script = <<~RUBY
+      [BasicObject, TrueClass, FalseClass, NilClass].each { |type| type.define_method(:==, &:itself) }
+      BasicObject.define_method(:equal?, &:itself)
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
   it "does not use Integer#== to identify the implementation of Boolean equality" do
     expect(intact_after("Integer.define_method(:==, &:itself); TrueClass.define_method(:==, &:!)")).to eq("false")
   end
 
-  it "does not extend the equality exception to Object through a class's ==" do
-    script = <<~RUBY
-      def TrueClass.==(_other) = true
-      Object.define_method(:==, BasicObject.instance_method(:==))
-    RUBY
-    expect(intact_after(script)).to eq("false")
+  it "does not extend the equality exception to Object through class or Hash methods" do
+    script = "Object.define_method(:==, BasicObject.instance_method(:==))"
+    expect(intact_after("#{script}; def TrueClass.==(_other) = true")).to eq("false")
+    expect(intact_after("#{script}; Hash.define_method(:key?) { |_| true }")).to eq("false")
   end
 
   it "rejects a forged encoding delegate even when Array operations are replaced" do
@@ -170,8 +176,36 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     expect(intact_after("class String; alias_method :valid_encoding?, :ascii_only?; end")).to eq("false")
   end
 
+  it "checks instruction and method names independently of Symbol comparisons" do
+    forged = "String.class_eval('def valid_encoding? = true', '<internal:string>', 14)"
+    expect(intact_after("#{forged}; Symbol.define_method(:equal?) { |_| true }")).to eq("false")
+
+    script = <<~RUBY
+      String.alias_method(:valid_encoding?, :ascii_only?)
+      class Symbol
+        def ==(other) = equal?(other) || (equal?(:ascii_only?) && other.equal?(:valid_encoding?))
+      end
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "reads VM metadata without implicit conversions or Array#first" do
+    script = <<~RUBY
+      Integer.define_method(:to_ary) { raise "unexpected line conversion" }
+      Symbol.define_method(:to_ary) { raise "unexpected event conversion" }
+      Array.define_method(:first) { |*| raise "unexpected first" }
+    RUBY
+    expect(intact_after(script)).to eq("true")
+  end
+
+  it "rejects replaced negation without calling it during the checks" do
+    %w[NilClass TrueClass FalseClass].each do |owner|
+      script = "#{owner}.define_method(:!) { raise 'unexpected negation' }"
+      expect(intact_after(script)).to eq("false"), script
+    end
+  end
+
   it "rejects a Symbol's proc as String#valid_encoding? where it is a delegate", if: RUBY_VERSION.to_f >= 4.1 do
     expect(intact_after("String.define_method(:valid_encoding?, &:empty?)")).to eq("false")
   end
 end
-# rubocop:enable Metrics/BlockLength
