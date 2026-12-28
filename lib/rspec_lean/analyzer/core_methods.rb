@@ -17,6 +17,15 @@ module RSpecLean
       # this file loaded.
       JIT_ARRAY = %i[map select filter].to_h { |name| [name, Array.instance_method(name)] }.freeze
       SAME = UnboundMethod.instance_method(:==)
+      # Ruby 4.1 registers BasicObject#=='s C function again on these classes, and
+      # moves String#valid_encoding? to <internal:string>.
+      RUBY_4_1 = RUBY_VERSION.to_f >= 4.1
+      OWN_EQUALITY = [TrueClass, FalseClass, NilClass].freeze
+      # For a C method, the hash covers its function and arity, but not its owner.
+      IMPLEMENTATION = UnboundMethod.instance_method(:hash)
+      # Methods that MRI may define in Ruby as VM delegates to C, and where.
+      DELEGATES = { abs: "<internal:numeric>", "-@": "<internal:numeric>",
+                    valid_encoding?: "<internal:string>" }.freeze
 
       module_function
 
@@ -63,10 +72,22 @@ module RSpecLean
 
       def builtins?(type, owner, names)
         every?(names) do |name|
-          method = Module.instance_method(:public_instance_method).bind_call(type, name)
-          method.owner.equal?(owner) &&
-            ((method.original_name == name && native?(method)) || jit_array?(type, name, method))
+          method = public_method_of(type, name)
+          (method.owner.equal?(owner) &&
+            ((method.original_name == name && native?(method)) || jit_array?(type, name, method))) ||
+            own_equality?(type, name, method)
         end
+      end
+
+      def public_method_of(type, name) = Module.instance_method(:public_instance_method).bind_call(type, name)
+
+      # A native owner and name are not enough: define_method can install another C
+      # method, such as Comparable#==, or a Symbol's proc under this name. Only the
+      # function of BasicObject#==, which objects_intact? also checks, is identity.
+      def own_equality?(type, name, method)
+        RUBY_4_1 && name == :== && OWN_EQUALITY.include?(type) && method.owner.equal?(type) &&
+          method.original_name == name && method.source_location.nil? &&
+          IMPLEMENTATION.bind_call(method) == IMPLEMENTATION.bind_call(public_method_of(BasicObject, name))
       end
 
       def jit_array?(type, name, method)
@@ -75,13 +96,19 @@ module RSpecLean
           SAME.bind_call(method, loaded)
       end
 
-      # MRI also exposes certain numeric primitives as VM delegates to C.
+      # A Symbol's proc has no source location either, so where MRI defines
+      # String#valid_encoding? as a delegate, only the delegate passes.
       def native?(method)
-        return true if method.source_location.nil?
-        return false unless %i[abs -@].include?(method.name)
-        unless defined?(RubyVM::InstructionSequence) && method.source_location.first == "<internal:numeric>"
-          return false
-        end
+        return !(RUBY_4_1 && method.name == :valid_encoding?) if method.source_location.nil?
+
+        file = DELEGATES[method.name]
+        file && method.source_location.first == file && delegate?(method)
+      end
+
+      # Ruby source cannot compile to this instruction outside MRI's own files, even
+      # when it is evaluated under an <internal:...> file name.
+      def delegate?(method)
+        return false unless defined?(RubyVM::InstructionSequence)
 
         code = RubyVM::InstructionSequence.of(method)
         code && code.to_a.last.grep(Array).map(&:first) == %i[opt_invokebuiltin_delegate_leave leave]

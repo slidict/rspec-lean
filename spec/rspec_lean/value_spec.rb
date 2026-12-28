@@ -72,6 +72,7 @@ RSpec.describe RSpecLean::Prover::Strategy, "value boundaries" do
   end
 end
 
+# rubocop:disable Metrics/BlockLength
 RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
   def isolated(script)
     lib = File.expand_path("../../lib", __dir__)
@@ -100,4 +101,47 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
       expect(isolated(script)).to eq("false"), method
     end
   end
+
+  def intact_after(script) = isolated("#{script}; print RSpecLean::Analyzer::CoreMethods.intact?")
+
+  it "accepts this Ruby's own definitions" do
+    expect(intact_after("")).to eq("true")
+  end
+
+  # Ruby 4.1 defines == on these classes and String#valid_encoding? in <internal:string>.
+  %w[TrueClass#== FalseClass#== NilClass#== String#valid_encoding?].each do |target|
+    owner, name = target.split("#")
+
+    it "rejects every kind of Ruby replacement of #{target}" do
+      delegate = "def #{name}(*) = Primitive.cexpr!('rb_str_valid_encoding_p(self)')"
+      [
+        "class #{owner}; def #{name}(*) = true; end",
+        "#{owner}.class_eval('def #{name}(*) = true', '<internal:string>', 14)",
+        "#{owner}.class_eval(#{delegate.inspect}, '<internal:string>', 14)",
+        "#{owner}.define_method(:#{name}) { |*| true }",
+        "#{owner}.prepend(Module.new { def #{name}(*) = true })",
+        "class #{owner}; def other(*) = true; alias_method :#{name}, :other; end",
+        "class #{owner}; alias_method :#{name}, :frozen?; end"
+      ].each { |script| expect(intact_after(script)).to eq("false"), script }
+    end
+  end
+
+  it "rejects other native methods installed as ==" do
+    %w[TrueClass FalseClass NilClass].each do |owner|
+      ["Comparable.instance_method(:==)", "&:!"].each do |body|
+        script = "#{owner}.define_method(:==, #{body})"
+        expect(intact_after(script)).to eq("false"), script
+      end
+    end
+  end
+
+  it "rejects another delegate installed as String#valid_encoding?" do
+    expect(intact_after("String.define_method(:valid_encoding?, String.instance_method(:ascii_only?))")).to eq("false")
+    expect(intact_after("class String; alias_method :valid_encoding?, :ascii_only?; end")).to eq("false")
+  end
+
+  it "rejects a Symbol's proc as String#valid_encoding? where it is a delegate", if: RUBY_VERSION.to_f >= 4.1 do
+    expect(intact_after("String.define_method(:valid_encoding?, &:empty?)")).to eq("false")
+  end
 end
+# rubocop:enable Metrics/BlockLength
