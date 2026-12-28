@@ -158,7 +158,10 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     forged = "String.class_eval('def valid_encoding? = true', '<internal:string>', 14)"
     [
       "Array.define_method(:==, &:itself)",
-      "Array.define_method(:map, &[:opt_invokebuiltin_delegate_leave, :leave].method(:itself))"
+      "Array.define_method(:map, &[:opt_invokebuiltin_delegate_leave, :leave].method(:itself))",
+      "Array.define_method(:grep) { |*| [[:opt_invokebuiltin_delegate_leave], [:leave]] }",
+      "Array.define_method(:last) { |*| [[:opt_invokebuiltin_delegate_leave], [:leave]] }",
+      "Array.define_method(:first) { |*| :leave }"
     ].each { |script| expect(intact_after("#{forged}; #{script}")).to eq("false"), script }
   end
 

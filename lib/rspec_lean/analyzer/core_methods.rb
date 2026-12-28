@@ -119,9 +119,21 @@ module RSpecLean
         code = RubyVM::InstructionSequence.of(method)
         return false unless code
 
-        # Array#map and #== are themselves subject to these checks.
-        call, leave, extra = code.to_a.last.grep(Array)
-        !extra && call&.first.equal?(:opt_invokebuiltin_delegate_leave) && leave&.first.equal?(:leave)
+        call, leave, extra = operations(code)
+        !extra && call.equal?(:opt_invokebuiltin_delegate_leave) && leave.equal?(:leave)
+      end
+
+      # Only the checked ALL and destructuring read the instructions: a replaced
+      # Array#grep, #last or #first could make a forged definition look like C.
+      def operations(code)
+        *, body = code.to_a
+        names = []
+        every?(body) do |entry|
+          name, = entry
+          names = [*names, name] if entry.is_a?(Array)
+          true
+        end
+        names
       end
     end
   end
