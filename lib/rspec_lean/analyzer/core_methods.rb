@@ -20,12 +20,13 @@ module RSpecLean
       # Ruby 4.1 registers BasicObject#=='s C function again on these classes, and
       # moves String#valid_encoding? to <internal:string>.
       RUBY_4_1 = RUBY_VERSION.to_f >= 4.1
-      OWN_EQUALITY = [TrueClass, FalseClass, NilClass].freeze
-      # For a C method, the hash covers its function and arity, but not its owner.
+      OWN_EQUALITY = { TrueClass => true, FalseClass => true, NilClass => true }.compare_by_identity.freeze
+      # For a C method, MRI hashes the function and arity, but not the owner.
+      # Compare the immediate Integer hashes without dispatching Integer#==.
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
       # Methods that MRI may define in Ruby as VM delegates to C, and where.
       DELEGATES = { abs: "<internal:numeric>", "-@": "<internal:numeric>",
-                    valid_encoding?: "<internal:string>" }.freeze
+                    valid_encoding?: ("<internal:string>" if RUBY_4_1) }.freeze
 
       module_function
 
@@ -51,6 +52,11 @@ module RSpecLean
       end
 
       def objects_intact?
+        # On MRI, BasicObject#== and #equal? share the identity implementation.
+        # Check the reference itself before accepting other owners of ==.
+        return false if RUBY_4_1 && !SAME.bind_call(public_method_of(BasicObject, :==),
+                                                    public_method_of(BasicObject, :equal?))
+
         every?([BasicObject, Object, TrueClass, FalseClass, NilClass]) { |type| builtins?(type, BasicObject, COMMON) }
       end
 
@@ -85,9 +91,9 @@ module RSpecLean
       # method, such as Comparable#==, or a Symbol's proc under this name. Only the
       # function of BasicObject#==, which objects_intact? also checks, is identity.
       def own_equality?(type, name, method)
-        RUBY_4_1 && name == :== && OWN_EQUALITY.include?(type) && method.owner.equal?(type) &&
+        RUBY_4_1 && name == :== && OWN_EQUALITY.key?(type) && method.owner.equal?(type) &&
           method.original_name == name && method.source_location.nil? &&
-          IMPLEMENTATION.bind_call(method) == IMPLEMENTATION.bind_call(public_method_of(BasicObject, name))
+          IMPLEMENTATION.bind_call(method).equal?(IMPLEMENTATION.bind_call(public_method_of(BasicObject, name)))
       end
 
       def jit_array?(type, name, method)
@@ -111,7 +117,11 @@ module RSpecLean
         return false unless defined?(RubyVM::InstructionSequence)
 
         code = RubyVM::InstructionSequence.of(method)
-        code && code.to_a.last.grep(Array).map(&:first) == %i[opt_invokebuiltin_delegate_leave leave]
+        return false unless code
+
+        # Array#map and #== are themselves subject to these checks.
+        call, leave, extra = code.to_a.last.grep(Array)
+        !extra && call&.first.equal?(:opt_invokebuiltin_delegate_leave) && leave&.first.equal?(:leave)
       end
     end
   end

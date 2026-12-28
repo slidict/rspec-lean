@@ -135,6 +135,33 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     end
   end
 
+  it "rejects a replacement shared by BasicObject and all three equality owners" do
+    script = <<~RUBY
+      [BasicObject, TrueClass, FalseClass, NilClass].each { |type| type.define_method(:==, &:!) }
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "does not use Integer#== to identify the implementation of Boolean equality" do
+    expect(intact_after("Integer.define_method(:==, &:itself); TrueClass.define_method(:==, &:!)")).to eq("false")
+  end
+
+  it "does not extend the equality exception to Object through a class's ==" do
+    script = <<~RUBY
+      def TrueClass.==(_other) = true
+      Object.define_method(:==, BasicObject.instance_method(:==))
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "rejects a forged encoding delegate even when Array operations are replaced" do
+    forged = "String.class_eval('def valid_encoding? = true', '<internal:string>', 14)"
+    [
+      "Array.define_method(:==, &:itself)",
+      "Array.define_method(:map, &[:opt_invokebuiltin_delegate_leave, :leave].method(:itself))"
+    ].each { |script| expect(intact_after("#{forged}; #{script}")).to eq("false"), script }
+  end
+
   it "rejects another delegate installed as String#valid_encoding?" do
     expect(intact_after("String.define_method(:valid_encoding?, String.instance_method(:ascii_only?))")).to eq("false")
     expect(intact_after("class String; alias_method :valid_encoding?, :ascii_only?; end")).to eq("false")
