@@ -74,9 +74,10 @@ end
 
 # rubocop:disable-next Metrics/BlockLength
 RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
-  def isolated(script)
+  def isolated(script, *preload)
+    preload = ["-rrspec_lean"] if preload.empty?
     lib = File.expand_path("../../lib", __dir__)
-    IO.popen([RbConfig.ruby, "-I", lib, "-rrspec_lean", "-e", script], &:read)
+    IO.popen([RbConfig.ruby, "-I", lib, *preload, "-e", script], &:read)
   end
 
   it "encodes Boolean and String literals independently of display methods" do
@@ -207,5 +208,21 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
 
   it "rejects a Symbol's proc as String#valid_encoding? where it is a delegate", if: RUBY_VERSION.to_f >= 4.1 do
     expect(intact_after("String.define_method(:valid_encoding?, &:empty?)")).to eq("false")
+  end
+
+  it "rejects a bound delegate's proc as String#valid_encoding?", if: RUBY_VERSION.to_f >= 4.1 do
+    ['"x".method(:valid_encoding?)', '"\xFF".method(:valid_encoding?)', '"x".method(:ascii_only?)'].each do |bound|
+      expect(intact_after("String.define_method(:valid_encoding?, &#{bound})")).to eq("false"), bound
+    end
+  end
+
+  it "rejects an identity method replaced before the library loads" do
+    script = <<~RUBY
+      BasicObject.define_method(:equal?, &:to_s)
+      String.alias_method(:valid_encoding?, :ascii_only?)
+      require "rspec_lean/analyzer/core_methods"
+      print RSpecLean::Analyzer::CoreMethods.intact?
+    RUBY
+    expect(isolated(script, "-W0")).to eq("false")
   end
 end

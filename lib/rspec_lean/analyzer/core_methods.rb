@@ -3,6 +3,7 @@
 module RSpecLean
   module Analyzer
     # Check dispatch on every verification, including patches loaded from other files.
+    # rubocop:disable-next Metrics/ModuleLength
     module CoreMethods
       INTEGER = %i[+ - * -@ abs to_s < <= > >= == <=>].freeze
       COMMON = %i[! != == equal?].freeze
@@ -44,6 +45,8 @@ module RSpecLean
       def references_intact?
         return false if IDENTITY.source_location
         return false unless SAME.bind_call(IDENTITY, public_method_of(BasicObject, :equal?))
+        # A Symbol's proc installed before this file loaded passes both checks above.
+        return false if identical?(:equal?, :==)
         return false unless iteration_intact?
 
         return true unless RUBY_4_1
@@ -74,10 +77,19 @@ module RSpecLean
       end
 
       def values_intact?
-        builtins?(String, String, %i[+ == to_s codepoints encoding valid_encoding?]) &&
+        builtins?(String, String, %i[+ == to_s codepoints encoding valid_encoding?]) && encoding_intact? &&
           builtins?(String, BasicObject, %i[! != equal?]) &&
           builtins?(NilClass, NilClass, %i[nil?]) &&
           every?([Integer, String, TrueClass, FalseClass]) { |type| builtins?(type, Kernel, %i[nil?]) }
+      end
+
+      # The proc of "x".method(:valid_encoding?) exposes the delegate's location and
+      # instructions, but always answers for "x". Only the real method tells these apart.
+      def encoding_intact?
+        return true unless RUBY_4_1
+
+        method = public_method_of(String, :valid_encoding?)
+        identical?(method.bind_call("x"), true) && identical?(method.bind_call("\xFF"), false)
       end
 
       def kernel_intact?
