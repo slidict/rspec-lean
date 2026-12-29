@@ -72,10 +72,12 @@ RSpec.describe RSpecLean::Prover::Strategy, "value boundaries" do
   end
 end
 
+# rubocop:disable-next Metrics/BlockLength
 RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
-  def isolated(script)
+  def isolated(script, *preload)
+    preload = ["-rrspec_lean"] if preload.empty?
     lib = File.expand_path("../../lib", __dir__)
-    IO.popen([RbConfig.ruby, "-I", lib, "-rrspec_lean", "-e", script], &:read)
+    IO.popen([RbConfig.ruby, "-I", lib, *preload, "-e", script], &:read)
   end
 
   it "encodes Boolean and String literals independently of display methods" do
@@ -99,5 +101,128 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
       script = "class #{owner}; def #{name}(*) = true; end; print RSpecLean::Analyzer::CoreMethods.intact?"
       expect(isolated(script)).to eq("false"), method
     end
+  end
+
+  def intact_after(script) = isolated("#{script}; print RSpecLean::Analyzer::CoreMethods.intact?")
+
+  it "accepts this Ruby's own definitions" do
+    expect(intact_after("")).to eq("true")
+  end
+
+  # Ruby 4.1 defines == on these classes and String#valid_encoding? in <internal:string>.
+  %w[TrueClass#== FalseClass#== NilClass#== String#valid_encoding?].each do |target|
+    owner, name = target.split("#")
+
+    it "rejects every kind of Ruby replacement of #{target}" do
+      delegate = "def #{name}(*) = Primitive.cexpr!('rb_str_valid_encoding_p(self)')"
+      [
+        "class #{owner}; def #{name}(*) = true; end",
+        "#{owner}.class_eval('def #{name}(*) = true', '<internal:string>', 14)",
+        "#{owner}.class_eval(#{delegate.inspect}, '<internal:string>', 14)",
+        "#{owner}.define_method(:#{name}) { |*| true }",
+        "#{owner}.prepend(Module.new { def #{name}(*) = true })",
+        "class #{owner}; def other(*) = true; alias_method :#{name}, :other; end",
+        "class #{owner}; alias_method :#{name}, :frozen?; end"
+      ].each { |script| expect(intact_after(script)).to eq("false"), script }
+    end
+  end
+
+  it "rejects other native methods installed as ==" do
+    %w[TrueClass FalseClass NilClass].each do |owner|
+      ["Comparable.instance_method(:==)", "&:!"].each do |body|
+        script = "#{owner}.define_method(:==, #{body})"
+        expect(intact_after(script)).to eq("false"), script
+      end
+    end
+  end
+
+  it "rejects a replacement shared by BasicObject and all three equality owners" do
+    script = <<~RUBY
+      [BasicObject, TrueClass, FalseClass, NilClass].each { |type| type.define_method(:==, &:!) }
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "rejects a replacement shared by == and the identity reference" do
+    script = <<~RUBY
+      [BasicObject, TrueClass, FalseClass, NilClass].each { |type| type.define_method(:==, &:itself) }
+      BasicObject.define_method(:equal?, &:itself)
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "does not use Integer#== to identify the implementation of Boolean equality" do
+    expect(intact_after("Integer.define_method(:==, &:itself); TrueClass.define_method(:==, &:!)")).to eq("false")
+  end
+
+  it "does not extend the equality exception to Object through class or Hash methods" do
+    script = "Object.define_method(:==, BasicObject.instance_method(:==))"
+    expect(intact_after("#{script}; def TrueClass.==(_other) = true")).to eq("false")
+    expect(intact_after("#{script}; Hash.define_method(:key?) { |_| true }")).to eq("false")
+  end
+
+  it "rejects a forged encoding delegate even when Array operations are replaced" do
+    forged = "String.class_eval('def valid_encoding? = true', '<internal:string>', 14)"
+    [
+      "Array.define_method(:==, &:itself)",
+      "Array.define_method(:map, &[:opt_invokebuiltin_delegate_leave, :leave].method(:itself))",
+      "Array.define_method(:grep) { |*| [[:opt_invokebuiltin_delegate_leave], [:leave]] }",
+      "Array.define_method(:last) { |*| [[:opt_invokebuiltin_delegate_leave], [:leave]] }",
+      "Array.define_method(:first) { |*| :leave }"
+    ].each { |script| expect(intact_after("#{forged}; #{script}")).to eq("false"), script }
+  end
+
+  it "rejects another delegate installed as String#valid_encoding?" do
+    expect(intact_after("String.define_method(:valid_encoding?, String.instance_method(:ascii_only?))")).to eq("false")
+    expect(intact_after("class String; alias_method :valid_encoding?, :ascii_only?; end")).to eq("false")
+  end
+
+  it "checks instruction and method names independently of Symbol comparisons" do
+    forged = "String.class_eval('def valid_encoding? = true', '<internal:string>', 14)"
+    expect(intact_after("#{forged}; Symbol.define_method(:equal?) { |_| true }")).to eq("false")
+
+    script = <<~RUBY
+      String.alias_method(:valid_encoding?, :ascii_only?)
+      class Symbol
+        def ==(other) = equal?(other) || (equal?(:ascii_only?) && other.equal?(:valid_encoding?))
+      end
+    RUBY
+    expect(intact_after(script)).to eq("false")
+  end
+
+  it "reads VM metadata without implicit conversions or Array#first" do
+    script = <<~RUBY
+      Integer.define_method(:to_ary) { raise "unexpected line conversion" }
+      Symbol.define_method(:to_ary) { raise "unexpected event conversion" }
+      Array.define_method(:first) { |*| raise "unexpected first" }
+    RUBY
+    expect(intact_after(script)).to eq("true")
+  end
+
+  it "rejects replaced negation without calling it during the checks" do
+    %w[NilClass TrueClass FalseClass].each do |owner|
+      script = "#{owner}.define_method(:!) { raise 'unexpected negation' }"
+      expect(intact_after(script)).to eq("false"), script
+    end
+  end
+
+  it "rejects a Symbol's proc as String#valid_encoding? where it is a delegate", if: RUBY_VERSION.to_f >= 4.1 do
+    expect(intact_after("String.define_method(:valid_encoding?, &:empty?)")).to eq("false")
+  end
+
+  it "rejects a bound delegate's proc as String#valid_encoding?", if: RUBY_VERSION.to_f >= 4.1 do
+    ['"x".method(:valid_encoding?)', '"\xFF".method(:valid_encoding?)', '"x".method(:ascii_only?)'].each do |bound|
+      expect(intact_after("String.define_method(:valid_encoding?, &#{bound})")).to eq("false"), bound
+    end
+  end
+
+  it "rejects an identity method replaced before the library loads" do
+    script = <<~RUBY
+      BasicObject.define_method(:equal?, &:to_s)
+      String.alias_method(:valid_encoding?, :ascii_only?)
+      require "rspec_lean/analyzer/core_methods"
+      print RSpecLean::Analyzer::CoreMethods.intact?
+    RUBY
+    expect(isolated(script, "-W0")).to eq("false")
   end
 end
