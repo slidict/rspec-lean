@@ -3,5 +3,5 @@
 module RSpecLean
   # The single version source for rspec-lean, minitest-lean and their shared
   # engine. The bump workflow changes only this line.
-  VERSION = "0.1.2"
+  VERSION = "0.2.0"
 end
