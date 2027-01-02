@@ -33,9 +33,6 @@ module RSpecLean
     )
     # Lean's own report that a closed proposition evaluates to false.
     REFUTED = /Tactic `decide` proved that the proposition.*is false/m
-    # Lean's audited confirmation of a concrete counterexample claim (and guard).
-    CONFIRMED = /^'counterexample_claim' (?:does not depend on any axioms|depends on axioms: \[[^\]]*\])$/
-    GUARD_CONFIRMED = /^'counterexample_guard' (?:does not depend on any axioms|depends on axioms: \[[^\]]*\])$/
 
     def initialize(prover:, validator: Analyzer::Validator.new, generator: Generator::TheoremGenerator.new)
       @prover = prover
@@ -112,12 +109,14 @@ module RSpecLean
       end
 
       def confirmed_counterexample?(outcome, output)
-        if output.match?(CONFIRMED)
-          guard = outcome.respond_to?(:detail) && outcome.detail&.obligation&.guard
-          return !guard || output.match?(GUARD_CONFIRMED)
-        end
+        detail = outcome.respond_to?(:detail) ? outcome.detail : nil
+        # Older provers refuted only closed propositions, with no candidate.
+        return outcome.counterexample == {} && output.match?(REFUTED) unless detail
 
-        output.match?(REFUTED)
+        expected = ["counterexample_claim"]
+        expected << "counterexample_guard" if detail.obligation.guard
+        classifier = Prover::OutcomeClassifier
+        classifier.audit(output.scan(classifier::REPORT), expected) == :proved
       end
 
       def disagreement(outcome, output, spec)

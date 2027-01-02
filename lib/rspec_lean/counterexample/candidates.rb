@@ -14,44 +14,15 @@ module RSpecLean
          *theorem.conditions].compact
       end
 
-      def integers(expressions)
-        values = []
-        expressions.each { |expr| collect_integers(expr, values) }
-        values
+      def visit(expr, &block)
+        yield expr
+        return if negative_literal?(expr)
+
+        expr.each_child { |child| visit(child, &block) }
       end
 
-      def strings(expressions)
-        values = []
-        expressions.each { |expr| collect_strings(expr, values) }
-        values
-      end
-
-      def arrays(expressions)
-        values = []
-        expressions.each { |expr| collect_arrays(expr, values) }
-        values
-      end
-
-      def collect_integers(expr, values)
-        if expr.is_a?(IR::Unary) && expr.operator == :-@ && integer_literal?(expr.argument)
-          values << -expr.argument.value
-          return
-        end
-        values << expr.value if integer_literal?(expr)
-        expr.each_child { |child| collect_integers(child, values) }
-      end
-
-      def collect_strings(expr, values)
-        values << expr.value if expr.is_a?(IR::Literal) && expr.type == IR::STRING
-        expr.each_child { |child| collect_strings(child, values) }
-      end
-
-      def collect_arrays(expr, values)
-        if expr.is_a?(IR::ArrayLiteral)
-          constant = constant_array(expr)
-          values << constant if constant
-        end
-        expr.each_child { |child| collect_arrays(child, values) }
+      def negative_literal?(expr)
+        expr.is_a?(IR::Unary) && expr.operator == :-@ && integer_literal?(expr.argument)
       end
 
       def constant_array(expr)
@@ -61,7 +32,7 @@ module RSpecLean
 
       def constant_integer(expr)
         return expr.value if integer_literal?(expr)
-        return -expr.argument.value if expr.is_a?(IR::Unary) && expr.operator == :-@ && integer_literal?(expr.argument)
+        return -expr.argument.value if negative_literal?(expr)
 
         nil
       end
@@ -126,12 +97,17 @@ module RSpecLean
       MAX_EXTRACTED_ARRAYS = 4
       MAX_SINGLETON_ARRAYS = 4
 
-      def initialize(theorem)
+      def initialize(theorem, &check_time)
         @theorem = theorem
-        expressions = LiteralExtractor.expressions(theorem)
-        @integer_literals = LiteralExtractor.integers(expressions).uniq.take(MAX_EXTRACTED_INTEGERS)
-        @string_literals = LiteralExtractor.strings(expressions).uniq.take(MAX_EXTRACTED_STRINGS)
-        @array_literals = LiteralExtractor.arrays(expressions).uniq.take(MAX_EXTRACTED_ARRAYS)
+        @integer_literals = []
+        @string_literals = []
+        @array_literals = []
+        LiteralExtractor.expressions(theorem).each do |root|
+          LiteralExtractor.visit(root) do |expr|
+            check_time&.call
+            record_literal(expr)
+          end
+        end
       end
 
       def values_for(type)
@@ -155,6 +131,20 @@ module RSpecLean
       end
 
       private
+
+      def record_literal(expr)
+        if expr.is_a?(IR::ArrayLiteral)
+          remember(@array_literals, MAX_EXTRACTED_ARRAYS, LiteralExtractor.constant_array(expr))
+        elsif expr.is_a?(IR::Literal) && expr.type == IR::STRING
+          remember(@string_literals, MAX_EXTRACTED_STRINGS, expr.value)
+        else
+          remember(@integer_literals, MAX_EXTRACTED_INTEGERS, LiteralExtractor.constant_integer(expr))
+        end
+      end
+
+      def remember(values, limit, value)
+        values << value if value && values.size < limit && !values.include?(value)
+      end
 
       def integers
         @integers ||= begin

@@ -13,7 +13,35 @@ module RSpecLean
     module Warmup
       SOURCE = "theorem rspecLeanWarmup : True := trivial\n"
       @mutex = Mutex.new
-      @warmed = {}
+      @entries = {}
+
+      # A waiter has its own startup budget. Timing out here must leave the
+      # original process alone, since other proofs may still be waiting for it.
+      class Startup
+        def initialize
+          @ready = ConditionVariable.new
+          @done = false
+        end
+
+        def wait(mutex, timeout)
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+          until @done
+            remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            unless remaining.positive?
+              return Result.new(:timeout, nil, "", "Waiting for Lean exceeded startup_timeout (#{timeout}s)")
+            end
+
+            @ready.wait(mutex, remaining)
+          end
+          @failure
+        end
+
+        def finish(failure)
+          @failure = failure
+          @done = true
+          @ready.broadcast
+        end
+      end
 
       module_function
 
@@ -26,28 +54,35 @@ module RSpecLean
         lean
       end
 
-      def warmed?(entry_key)
-        @mutex.synchronize { @warmed.key?(entry_key) }
-      end
-
-      def mark_warmed(entry_key)
-        @mutex.synchronize { @warmed[entry_key] = true }
-      end
-
       def reset!
-        @mutex.synchronize { @warmed.clear }
+        @mutex.synchronize { @entries.clear }
       end
 
-      def ensure(dir, lean, timeout, &spawner)
-        entry_key = key(lean)
-        return nil if warmed?(entry_key)
+      def ensure(dir, lean, timeout, &)
+        share_startup([Process.pid, key(lean)], timeout) do
+          File.write("#{dir}/Warmup.lean", SOURCE)
+          run(dir, timeout, &)
+        end
+      end
 
-        File.write("#{dir}/Warmup.lean", SOURCE)
-        status_or_failure = run(dir, timeout, &spawner)
-        return status_or_failure if status_or_failure.is_a?(Result)
+      def share_startup(entry_key, timeout)
+        startup = failure = nil
+        @mutex.synchronize do
+          return @entries[entry_key].wait(@mutex, timeout) if @entries.key?(entry_key)
 
-        mark_warmed(entry_key) if status_or_failure == :ok
-        nil
+          failure = Result.new(:crashed, nil, "", "Lean startup interrupted")
+          @entries[entry_key] = startup = Startup.new
+        end
+        failure = yield
+      ensure
+        finish(entry_key, startup, failure) if startup
+      end
+
+      def finish(entry_key, startup, failure)
+        @mutex.synchronize do
+          @entries.delete(entry_key) if failure && @entries[entry_key].equal?(startup)
+          startup.finish(failure)
+        end
       end
 
       def run(dir, timeout)
@@ -62,17 +97,19 @@ module RSpecLean
 
       def collect(pid, dir, timeout)
         status, expired = Child.new(pid, timeout).wait
-        return timeout_result(status, dir, timeout) if expired
+        return if !expired && status.success?
 
-        status.exitstatus&.zero? ? :ok : :retry
+        out, out_cut = OutcomeClassifier.read_stream("#{dir}/warmup_stdout")
+        err, err_cut = OutcomeClassifier.read_stream("#{dir}/warmup_stderr")
+        note = failure_note(expired, timeout, out_cut || err_cut)
+        Result.new(expired ? :timeout : :crashed, status, out, "rspec-lean: #{note}\n#{err}", nil)
       end
 
-      def timeout_result(status, dir, timeout)
-        out, = OutcomeClassifier.read_stream("#{dir}/warmup_stdout")
-        err, = OutcomeClassifier.read_stream("#{dir}/warmup_stderr")
-        note = "rspec-lean: Lean startup exceeded startup_timeout (#{timeout}s)"
-        detail = err.strip.empty? ? note : "#{err}\n#{note}"
-        Result.new(:timeout, status, out, detail, nil)
+      def failure_note(expired, timeout, cut)
+        return "Lean startup exceeded startup_timeout (#{timeout}s)" if expired
+        return "Lean output exceeded #{OutcomeClassifier::OUTPUT_LIMIT} bytes during startup" if cut
+
+        "Lean startup failed"
       end
     end
   end

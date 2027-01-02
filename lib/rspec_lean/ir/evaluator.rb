@@ -1,51 +1,27 @@
 # frozen_string_literal: true
 
-require "rbconfig/sizeof"
 require_relative "theorem"
 
 module RSpecLean
   module IR
     # Pure evaluation of Array-of-Integer IR nodes.
     module ArrayEvaluator
-      MIN_FETCH_INDEX = RbConfig::LIMITS.fetch("LONG_MIN")
-      MAX_FETCH_INDEX = RbConfig::LIMITS.fetch("LONG_MAX")
-
-      module_function
+      BLOCK_OPS = ITERATIONS.keys.to_h { |op| [op, op.to_proc] }.freeze
 
       def evaluate_send(expr, env, target)
-        receiver = Evaluator.evaluate(expr.receiver, env, target)
-        args = expr.arguments.map { |arg| Evaluator.evaluate(arg, env, target) }
+        receiver = evaluate(expr.receiver, env, target)
+        args = expr.arguments.map { |arg| evaluate(arg, env, target) }
         return receiver.include?(args.first) if expr.name == :include?
-        return evaluate_fetch(receiver, args[0], args[1]) if expr.name == :fetch
+        # Use the checked core operation, including the host's signed long conversion.
+        return receiver.fetch(*args) if expr.name == :fetch
 
         raise ArgumentError, "unsupported array send #{expr.name.inspect}"
       end
 
-      def evaluate_fetch(receiver, index, default)
-        if index < MIN_FETCH_INDEX || index > MAX_FETCH_INDEX
-          raise RangeError, "index #{index} out of signed long range"
-        end
-
-        position = index.negative? ? index + receiver.length : index
-        position >= 0 && position < receiver.length ? receiver[position] : default
-      end
-
       def evaluate_iteration(expr, env, target)
-        receiver = Evaluator.evaluate(expr.receiver, env, target)
-        apply_iteration(expr.name, receiver) do |element|
-          Evaluator.evaluate(expr.body, env.merge(expr.parameter => element), target)
-        end
-      end
-
-      def apply_iteration(name, receiver, &block)
-        case name
-        when :map then receiver.map(&block)
-        when :select then receiver.select(&block)
-        when :reject then receiver.reject(&block)
-        when :count then receiver.count(&block)
-        when :any? then receiver.any?(&block)
-        when :all? then receiver.all?(&block)
-        else raise ArgumentError, "unsupported array iteration #{name.inspect}"
+        receiver = evaluate(expr.receiver, env, target)
+        BLOCK_OPS.fetch(expr.name).call(receiver) do |element|
+          evaluate(expr.body, env.merge(expr.parameter => element), target)
         end
       end
     end
@@ -54,13 +30,13 @@ module RSpecLean
     # directly from IR without instantiating target classes or invoking user
     # Ruby methods.
     module Evaluator
-      UNARY_OPS = {
-        :-@ => :-@, abs: :abs, :! => :!,
-        length: :length, sum: :sum, empty?: :empty?, reverse: :reverse
-      }.freeze
-      BINARY_OPS = %i[+ - * == != < <= > >=].to_h { |op| [op, op] }.freeze
+      include ArrayEvaluator
+      extend ArrayEvaluator
 
       module_function
+
+      UNARY_OPS = UNARY.keys.to_h { |op| [op, op.to_proc] }.freeze
+      BINARY_OPS = (ARITHMETIC + COMPARISONS).to_h { |op| [op, op.to_proc] }.freeze
 
       def evaluate(expr, env, target = nil)
         case expr
@@ -99,8 +75,8 @@ module RSpecLean
         when Let then evaluate_let(expr, env, target)
         when Call then evaluate_call(expr, env, target)
         when ArrayLiteral then expr.elements.map { |element| evaluate(element, env, target) }
-        when Send then ArrayEvaluator.evaluate_send(expr, env, target)
-        when Iteration then ArrayEvaluator.evaluate_iteration(expr, env, target)
+        when Send then evaluate_send(expr, env, target)
+        when Iteration then evaluate_iteration(expr, env, target)
         else raise ArgumentError, "unsupported IR node #{expr.class}"
         end
       end
@@ -127,7 +103,7 @@ module RSpecLean
         op = UNARY_OPS.fetch(expr.operator) do
           raise ArgumentError, "unsupported unary operator #{expr.operator.inspect}"
         end
-        evaluate(expr.argument, env, target).public_send(op)
+        op.call(evaluate(expr.argument, env, target))
       end
 
       def evaluate_binary(expr, env, target)
@@ -142,7 +118,7 @@ module RSpecLean
         op = BINARY_OPS.fetch(operator) do
           raise ArgumentError, "unsupported binary operator #{operator.inspect}"
         end
-        left.public_send(op, right)
+        op.call(left, right)
       end
     end
   end

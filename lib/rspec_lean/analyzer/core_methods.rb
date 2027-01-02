@@ -5,7 +5,7 @@ module RSpecLean
     # Check dispatch on every verification, including patches loaded from other files.
     # rubocop:disable-next Metrics/ModuleLength
     module CoreMethods
-      INTEGER = %i[+ - * -@ abs to_s < <= > >= == <=>].freeze
+      INTEGER = %i[+ - * -@ abs bit_length to_s < <= > >= == <=>].freeze
       COMMON = %i[! != == equal?].freeze
       COMPARABLE = %i[< <= > >= ==].freeze
       ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==
@@ -25,7 +25,7 @@ module RSpecLean
       # Compare the immediate Integer hashes without dispatching Integer#==.
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
       # Methods that MRI may define in Ruby as VM delegates to C, and where.
-      DELEGATES = { abs: "<internal:numeric>", "-@": "<internal:numeric>",
+      DELEGATES = { abs: "<internal:numeric>", bit_length: "<internal:numeric>", "-@": "<internal:numeric>",
                     valid_encoding?: ("<internal:string>" if RUBY_4_1) }.freeze
 
       module_function
@@ -77,7 +77,7 @@ module RSpecLean
       end
 
       def values_intact?
-        builtins?(String, String, %i[+ == to_s codepoints encoding valid_encoding?]) && encoding_intact? &&
+        builtins?(String, String, %i[+ == to_s codepoints bytesize encoding valid_encoding?]) && encoding_intact? &&
           builtins?(String, BasicObject, %i[! != equal?]) &&
           builtins?(NilClass, NilClass, %i[nil?]) &&
           every?([Integer, String, TrueClass, FalseClass]) { |type| builtins?(type, Kernel, %i[nil?]) }

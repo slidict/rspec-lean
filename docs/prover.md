@@ -43,7 +43,9 @@ Proofs run on the toolchain in the gem's `lean-toolchain` file. Resolution order
 warm-up per resolved Lean binary in a Ruby process: before the first proof run,
 the runner compiles a trivial `Warmup.lean` module under `startup_timeout` so
 cold startup overhead (such as initial OS or antivirus scanning on Windows) is
-not charged against `timeout`. `download_timeout` (default `nil`, no
+not charged against `timeout`. Concurrent runners share the startup for the
+same binary. A failed startup stops that run and the next run retries it.
+`download_timeout` (default `nil`, no
 overall limit) separately limits a first-time install: waiting for another
 process that is installing into the same cache, the download and the
 extraction. A download that runs out of time is removed and reported as
@@ -108,12 +110,18 @@ integer literals from the method and conditions plus their neighbors (`n - 1`,
 `n + 1`), booleans, UTF-8 strings (empty, literals, and fresh strings), and
 integer arrays (empty, small, duplicate, order-sensitive, and extracted
 literals). Combinations that fail every obligation's guard (`if`) are not
-counted, and the search is capped by maximum checked combinations, maximum
-attempts, and a wall-clock time limit.
+counted. The search stops after 500 checked combinations, 2,000 attempts,
+or 0.5 seconds by default. It checks the deadline while collecting literals
+and evaluating expressions, including inside nested iterations. An incomplete
+evaluation does not count. To bound repeated squaring and concatenation, the
+search skips inputs that produce values over 65,536 bits for an integer,
+bytes for a string, or elements for an array. These limits apply only to the
+search. Lean still checks the universal claim if the search finds no candidate.
 
 When the search finds a failing combination, the runner builds a concrete Lean
 module binding the parameters to those exact values and runs Lean to prove that
-the guard holds (when present) and the claim evaluates to `false`. Only when
+the guard holds (when present) and the claim evaluates to `false`. For a
+comparison, Lean also checks each operand against the value to display. Only when
 Lean proves and audits that concrete module does the runner report
 `counterexample` (with the inputs, left and right values, operator, and failed
 obligation location). If Lean fails inside the confirmation proof, the IR

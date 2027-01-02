@@ -12,9 +12,12 @@ module RSpecLean
       new(status: :unproved, message: message)
     end
 
-    def counterexample(inputs = nil, message: nil, location: nil, **keyword_inputs)
+    def counterexample(inputs = nil, message: nil, **keyword_inputs)
+      # Keyword inputs can include a parameter named location. Only the
+      # positional form leaves that keyword free for source metadata.
+      location = keyword_inputs[:location] unless inputs.nil?
       value = inputs.nil? && !keyword_inputs.empty? ? keyword_inputs : inputs
-      new(status: :counterexample, counterexample: value, message: message, location: location)
+      new(status: :counterexample, counterexample: value, message:, location:)
     end
 
     # location is [file, line] or [file, line, column] of the unsupported source.

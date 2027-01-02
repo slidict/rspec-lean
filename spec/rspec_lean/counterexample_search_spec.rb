@@ -164,3 +164,52 @@ RSpec.describe RSpecLean::Counterexample::Search do
     expect(calls).to be_empty
   end
 end
+
+RSpec.describe RSpecLean::Counterexample::Search, "incomplete assignments" do
+  include ArrayProofs
+
+  it "stops during a single evaluation and discards the unfinished assignment" do
+    theorem = proof(:total, "expect([1, 2, 3].count { |i| i > 0 }).to eq(0)")
+    search = described_class.new(time_limit: 1)
+    # The first element takes the remainder of the budget.
+    expired = false
+    allow(search).to receive(:monotonic_now) { expired ? 2 : 0 }
+    body = theorem.obligations.first.claim.left.body
+    allow(body.class).to receive(:===).and_wrap_original do |original, expr|
+      expired = true if expr.equal?(body)
+      original.call(expr)
+    end
+    outcome = search.call(theorem)
+    expect([outcome.checked, outcome.candidate]).to eq([0, nil])
+  end
+end
+
+RSpec.describe RSpecLean::Counterexample::Search, "fetch in a proof block" do
+  include ArrayProofs
+
+  it "skips an assignment if an earlier condition or claim would raise before the failing assertion" do
+    overflow = "[].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)"
+    ["if #{overflow} > 0\nend", "expect(#{overflow}).to eq(0)"].each do |first|
+      theorem = proof(:total, "#{first}\nexpect(subject.total(xs)).to eq(1)")
+      outcome = described_class.new.call(theorem)
+      expect([outcome.checked, outcome.candidate]).to eq([0, nil])
+    end
+  end
+
+  it "respects short-circuiting in nested conditions" do
+    overflow = "[].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)"
+    theorem = proof(:total, "if !xs.empty?\nif #{overflow} > 0\nend\nend\nexpect(subject.total(xs)).to eq(1)")
+    expect(described_class.new.call(theorem).candidate.inputs).to eq(xs: [])
+  end
+end
+
+RSpec.describe RSpecLean::Counterexample::Search, "growth during search" do
+  include ArrayProofs
+
+  it "skips oversized intermediate results without counting a partial evaluation" do
+    doubling = (["ys = [1]"] + (["ys = ys + ys"] * 17)).join("\n")
+    theorem = proof(:total, "#{doubling}\nexpect(ys.length).to eq(0)")
+    outcome = described_class.new.call(theorem)
+    expect([outcome.checked, outcome.candidate]).to eq([0, nil])
+  end
+end

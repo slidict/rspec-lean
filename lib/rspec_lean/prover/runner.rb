@@ -22,7 +22,7 @@ module RSpecLean
     module OutcomeClassifier
       FORBIDDEN = /\b(?:sorry|admit|axiom|native_decide|implemented_by|unsafe)\b/
       ALLOWED = %w[propext Classical.choice Quot.sound].freeze
-      REPORT = /^'(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$/
+      REPORT = /^'(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])\r?$/
       LOCATED_ERROR = /^Proof\.lean:(\d+):(\d+): error\b/
       # Bytes kept from each output stream. More than this means Lean misbehaved.
       OUTPUT_LIMIT = 1024**2

@@ -36,64 +36,86 @@ module RSpecLean
       end
 
       def call(theorem)
-        deadline = monotonic_now + @time_limit
-        checked = attempts = 0
-        Candidates.new(theorem).each_assignment do |inputs|
-          break if limit_reached?(checked, attempts, deadline)
+        return Outcome.new(candidate: nil, checked: 0) unless @max_checks.positive? && @max_attempts.positive?
 
-          attempts += 1
-          status, candidate = check_assignment(theorem, inputs)
+        checked = 0
+        each_trial(theorem) do |status, candidate|
           return Outcome.new(candidate:, checked: checked + 1) if candidate
 
           checked += 1 if status == :checked
+          break if checked >= @max_checks
         end
         Outcome.new(candidate: nil, checked:)
       end
 
       private
 
-      def limit_reached?(checked, attempts, deadline)
-        checked >= @max_checks || attempts >= @max_attempts || monotonic_now >= deadline
-      end
-
-      def check_assignment(theorem, inputs)
-        env = IR::Evaluator.evaluate_bindings(theorem, inputs)
-        evaluate_obligations(theorem, inputs, env)
-      rescue RangeError
-        [:skipped, nil]
-      end
-
-      def evaluate_obligations(theorem, inputs, env)
-        matched = false
-        theorem.obligations.each_with_index do |obligation, index|
-          status, candidate = check_obligation(theorem, obligation, index, inputs, env)
-          return [:failed, candidate] if candidate
-
-          matched = true if status == :checked
+      def each_trial(theorem)
+        deadline = monotonic_now + @time_limit
+        check_time = proc { return if monotonic_now >= deadline }
+        evaluation = Evaluation.new(theorem, &check_time)
+        inputs_list = Candidates.new(theorem, &check_time).each_assignment
+        inputs_list.lazy.take(@max_attempts).each do |inputs|
+          result = evaluation.check_assignment(inputs)
+          check_time.call
+          yield(*result)
         end
-        [matched ? :checked : :skipped, nil]
-      end
-
-      def check_obligation(theorem, obligation, index, inputs, env)
-        return [:skipped, nil] unless guard_satisfied?(obligation.guard, env, theorem.target)
-
-        holds, left, right, operator = IR::Evaluator.evaluate_claim(obligation.claim, env, theorem.target)
-        return [:checked, nil] if holds
-
-        candidate = Candidate.new(inputs:, obligation_index: index, obligation:, left:, right:, operator:)
-        [:failed, candidate]
-      rescue RangeError
-        [:skipped, nil]
-      end
-
-      def guard_satisfied?(guard, env, target)
-        return true unless guard
-
-        IR::Evaluator.evaluate(guard, env, target) == true
       end
 
       def monotonic_now
         Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+
+      # Check the budget inside nested iterations as well as between inputs.
+      # Repeated squaring or doubling can exhaust memory before the next tick.
+      class Evaluation
+        include IR::Evaluator
+
+        MAX_SIZE = 65_536
+
+        def initialize(theorem, &check_time)
+          @theorem = theorem
+          @check_time = check_time
+        end
+
+        def evaluate(...)
+          @check_time.call
+          value = super
+          size = case value
+                 when Integer then value.bit_length
+                 when Array then value.length
+                 when String then value.bytesize
+                 end
+          raise RangeError if size && size > MAX_SIZE
+
+          value
+        end
+
+        def check_assignment(inputs)
+          env = evaluate_bindings(@theorem, inputs)
+          # Conditions can raise even on a path with no assertions.
+          @theorem.conditions.each { |condition| evaluate(condition, env, @theorem.target) }
+          evaluate_obligations(inputs, env)
+        rescue RangeError
+          [:skipped, nil]
+        end
+
+        private
+
+        def evaluate_obligations(inputs, env)
+          matched = false
+          @theorem.obligations.each_with_index do |obligation, index|
+            next if obligation.guard && !evaluate(obligation.guard, env, @theorem.target)
+
+            matched = true
+            holds, left, right, operator = evaluate_claim(obligation.claim, env, @theorem.target)
+            next if holds
+
+            candidate = Candidate.new(inputs:, obligation_index: index, obligation:, left:, right:, operator:)
+            return [:failed, candidate]
+          end
+          [matched ? :checked : :skipped, nil]
+        end
       end
     end
   end

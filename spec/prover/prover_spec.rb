@@ -65,7 +65,7 @@ RSpec.describe RSpecLean::Prover::Runner do
   def simulate(script)
     Dir.mktmpdir do |dir|
       path = "#{dir}/lean"
-      File.write(path, "#!/bin/sh\n#{script}", perm: 0o700)
+      File.write(path, "#!/bin/sh\n[ \"$2\" = Warmup.lean ] && exit 0\n#{script}", perm: 0o700)
       described_class.new(lean: path).run(theorem)
     end
   end
@@ -94,7 +94,7 @@ RSpec.describe RSpecLean::Prover::Runner, "error locations" do
   def simulate(script)
     Dir.mktmpdir do |dir|
       path = "#{dir}/lean"
-      File.write(path, "#!/bin/sh\n#{script}", perm: 0o700)
+      File.write(path, "#!/bin/sh\n[ \"$2\" = Warmup.lean ] && exit 0\n#{script}", perm: 0o700)
       described_class.new(lean: path).run(theorem)
     end
   end

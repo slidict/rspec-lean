@@ -103,6 +103,22 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     end
   end
 
+  it "evaluates fetch and comparisons without calling replacement dispatch helpers" do
+    output = isolated(<<~RUBY)
+      ir = RSpecLean::IR
+      value = ir::Literal.new(1)
+      list = ir::ArrayLiteral.new([value])
+      fetch = ir::Send.new(:fetch, list, [ir::Literal.new(-1), ir::Literal.new(0)])
+      claim = ir::Binary.new(:==, fetch, value)
+      class Integer
+        def negative? = raise("unexpected negative?")
+        def public_send(*) = raise("unexpected public_send")
+      end
+      print ir::Evaluator.evaluate(claim, {})
+    RUBY
+    expect(output).to eq("true")
+  end
+
   def intact_after(script) = isolated("#{script}; print RSpecLean::Analyzer::CoreMethods.intact?")
 
   it "accepts this Ruby's own definitions" do

@@ -5,6 +5,7 @@ require "rspec_lean/prover/runner"
 require_relative "../support/calculator"
 require_relative "../support/distance"
 require_relative "../support/fake_processes"
+require_relative "../support/lean_toolchain"
 
 RSpec.describe RSpecLean::Prover::Strategy, "counterexample source" do
   include_context "distance"
@@ -235,5 +236,127 @@ RSpec.describe RSpecLean::Prover::Runner, "startup timeout" do
                            body: ->(a) { a + 1 }, syntax: :rspec, location: [__FILE__, __LINE__]
                          ))
     expect(described_class).to have_received(:new).with(hash_including(timeout: 10, startup_timeout: 90))
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "startup failures" do
+  include_context "distance"
+  include FakeProcesses
+
+  it "returns startup failures with diagnostics and retries startup on the next run" do
+    Dir.mktmpdir do |dir|
+      lean = fake_lean(dir, <<~SH)
+        if [ "$2" = "Warmup.lean" ]; then
+          if [ -f "#{dir}/started" ]; then exit 0; fi
+          touch "#{dir}/started"
+          echo "startup failed" >&2
+          exit 3
+        fi
+        echo "'claim0' does not depend on any axioms"
+      SH
+      runner = described_class.new(lean:)
+      result = runner.run(theorem)
+      expect(result.outcome).to eq(:crashed)
+      expect(result.status.exitstatus).to eq(3)
+      expect(result.stderr).to include("startup failed")
+      expect(runner.run(theorem)).to be_proved
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "shared startup" do
+  include_context "distance"
+  include FakeProcesses
+
+  it "shares a successful startup across concurrent runners using the same binary" do
+    Dir.mktmpdir do |dir|
+      lean = fake_lean(dir, <<~SH)
+        if [ "$2" = "Warmup.lean" ]; then
+          echo started >> "#{dir}/starts"
+          sleep 0.2
+          exit 0
+        fi
+        echo "'claim0' does not depend on any axioms"
+      SH
+      proof = theorem
+      threads = Array.new(2) { Thread.new { described_class.new(lean:).run(proof) } }
+      expect(threads.map(&:value)).to all(be_proved)
+      expect(File.readlines("#{dir}/starts").size).to eq(1)
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Runner, "Windows line endings" do
+  include_context "distance"
+  include FakeProcesses
+
+  it "accepts audited counterexamples with CRLF line endings" do
+    guarded = item.with(guard: binary(:>, a, b), claim: binary(:<, a, b))
+    Dir.mktmpdir do |dir|
+      lean = fake_lean(dir, <<~SH)
+        if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+        printf "'counterexample_guard' does not depend on any axioms\\r\\n"
+        printf "'counterexample_claim' does not depend on any axioms\\r\\n"
+      SH
+      result = described_class.new(lean:).run(theorem.with(obligations: [guarded]))
+      expect(result.outcome).to eq(:counterexample)
+      expect(RSpecLean::Verifier.interpret(result, nil)).to be_counterexample
+    end
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Strategy, "counterexample evidence" do
+  include LeanToolchain::Helpers
+
+  include_context "distance"
+
+  it "requires Lean to check both displayed values even if the comparison is false either way" do
+    bad = theorem.with(obligations: [item.with(claim: binary(:>, a, b))])
+    candidate = RSpecLean::Counterexample::Search.new.call(bad).candidate
+    source = described_class.new(bad).counterexample_source(candidate.with(left: -7, right: 8))
+    expect(source).to include("= false) ∧", "= (-7 : Int)) ∧", "= (8 : Int))")
+  end
+
+  it "does not take the refutation of a guard as confirmation of a candidate" do
+    bad = theorem.with(obligations: [item.with(guard: binary(:<, a, b), claim: binary(:>, a, b))])
+    detail = RSpecLean::Counterexample::Search.new.call(bad).candidate
+    output = "Tactic `decide` proved that the proposition false = true is false"
+    result = RSpecLean::Prover::Result.new(:counterexample, nil, output, "", detail.inputs, detail)
+    expect(RSpecLean::Verifier.interpret(result, nil)).not_to be_counterexample
+  end
+
+  it "rejects mismatched operand values in a real confirmation proof", :lean do
+    require_lean!
+    bad = theorem.with(obligations: [item.with(claim: binary(:>, a, b))])
+    outcome = RSpecLean::Counterexample::Search.new.call(bad)
+    search = ->(_) { outcome.with(candidate: outcome.candidate.with(left: -7)) }
+    expect(RSpecLean::Prover::Runner.new(search:).run(bad).outcome).to eq(:disagreement)
+  end
+end
+
+RSpec.describe RSpecLean::Prover::Warmup, "concurrent deadlines" do
+  it "lets a waiter time out without cancelling a longer startup" do
+    Dir.mktmpdir do |dir|
+      lean = File.join(dir, "lean")
+      File.write(lean, "")
+      entered = Queue.new
+      release = Queue.new
+      starter = Thread.new do
+        described_class.ensure(dir, lean, 5) do
+          entered << true
+          release.pop
+          Process.spawn("true")
+        end
+      end
+      entered.pop
+      result = described_class.ensure(dir, lean, 0.01) { raise "duplicate startup" }
+      expect(result.outcome).to eq(:timeout)
+      release << true
+      expect(starter.value).to be_nil
+      expect(described_class.ensure(dir, lean, 1) { raise "startup lost" }).to be_nil
+    ensure
+      release << true
+      starter.join
+    end
   end
 end

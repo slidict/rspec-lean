@@ -285,7 +285,8 @@ The default verifier maps its stages to these statuses:
   booleans, and integer arrays), skipping combinations that do not satisfy a
   precondition (`if`). When it finds a failing combination, Lean checks the
   concrete instance under the same axiom audit. Only when Lean confirms that
-  the precondition holds and the claim is false does verification report
+  the precondition holds, the claim is false, and the displayed comparison
+  operands match the concrete computation does verification report
   `counterexample`, showing the argument values, left and right values of the
   failed condition, and its file and line. If IR evaluation and Lean disagree,
   verification reports `error` with reason `:counterexample_mismatch` instead of

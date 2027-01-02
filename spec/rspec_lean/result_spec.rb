@@ -43,3 +43,13 @@ RSpec.describe RSpecLean::Result, "details" do
       .to eq("Verification unsupported for Calculator#distance: unsupported if_node; at calc.rb:3:5")
   end
 end
+
+RSpec.describe RSpecLean::Result, "counterexample arguments" do
+  it "preserves an input named location in the keyword form" do
+    result = described_class.counterexample(location: 4)
+    expect(result.counterexample).to eq(location: 4)
+    located = described_class.counterexample({ location: 4 }, location: ["calc.rb", 5])
+    expect(RSpecLean::FailureFormatter.counterexample_detail(located)).to eq("location=4; at calc.rb:5")
+    expect(RSpecLean::FailureFormatter.counterexample_detail(result)).to eq("location=4")
+  end
+end
