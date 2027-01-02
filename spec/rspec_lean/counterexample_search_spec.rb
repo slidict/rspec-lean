@@ -226,4 +226,13 @@ RSpec.describe RSpecLean::Counterexample::Search, "growth during search" do
     outcome = described_class.new.call(theorem)
     expect([outcome.checked, outcome.candidate]).to eq([0, nil])
   end
+
+  it "skips a failing input whose reported array repeats a large integer too often" do
+    repeated = ->(number) { ["ys = [#{number}]", *(["ys = ys + ys"] * 10), "expect(ys).to eq([])"].join("\n") }
+    large = described_class.new.call(proof(:total, repeated.call(2**1000)))
+    expect([large.checked, large.candidate]).to eq([0, nil])
+
+    small = described_class.new.call(proof(:total, repeated.call(1)))
+    expect(small.candidate.left).to eq([1] * 1024)
+  end
 end

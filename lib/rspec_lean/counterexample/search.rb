@@ -111,10 +111,17 @@ module RSpecLean
             holds, left, right, operator = evaluate_claim(obligation.claim, env, @theorem.target)
             next if holds
 
+            check_reported_size(left, right)
             candidate = Candidate.new(inputs:, obligation_index: index, obligation:, left:, right:, operator:)
             return [:failed, candidate]
           end
           [matched ? :checked : :skipped, nil]
+        end
+
+        # The Lean source and the failure message write out every element, even
+        # when a small array repeats one large integer many times.
+        def check_reported_size(*values)
+          raise RangeError if values.grep(Array).any? { |value| value.sum(&:bit_length) > MAX_SIZE }
         end
       end
     end

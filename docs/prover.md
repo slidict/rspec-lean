@@ -115,8 +115,10 @@ or 0.5 seconds by default. It checks the deadline while collecting literals
 and evaluating expressions, including inside nested iterations. An incomplete
 evaluation does not count. To bound repeated squaring and concatenation, the
 search skips inputs that produce values over 65,536 bits for an integer,
-bytes for a string, or elements for an array. These limits apply only to the
-search. Lean still checks the universal claim if the search finds no candidate.
+bytes for a string, or elements for an array. It also skips a failing input when
+the integers in an array to be reported exceed 65,536 bits in total, because the
+Lean source and the failure message write out every element. These limits apply
+only to the search. Lean still checks the universal claim if the search finds no candidate.
 
 When the search finds a failing combination, the runner builds a concrete Lean
 module binding the parameters to those exact values and runs Lean to prove that
