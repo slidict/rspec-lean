@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "analyzer/validator"
+require_relative "failure_formatter"
 require_relative "generator/theorem_generator"
 require_relative "prover/runner"
 
@@ -69,8 +70,9 @@ module RSpecLean
         output = "#{outcome.stdout}\n#{outcome.stderr}"
         case outcome.outcome
         when :proved then Result.proved
-        when :not_proved then Result.unproved(message: lean_errors(output))
+        when :not_proved then unproved(outcome, output)
         when :counterexample then refuted(outcome, output)
+        when :disagreement then disagreement(outcome, output, spec)
         when :unsupported then Result.unsupported("Lean cannot express these types", location: spec.location)
         when :forbidden then Result.error("Lean proof audit failed for #{label(spec)}", reason: :forbidden)
         else environment(outcome, output, spec)
@@ -85,12 +87,46 @@ module RSpecLean
         nil
       end
 
-      # The runner reports a counterexample for a false closed comparison. Report one
-      # only when Lean itself refuted the proposition.
-      def refuted(outcome, output)
-        return Result.unproved(message: lean_errors(output)) unless output.match?(REFUTED)
+      def unproved(outcome, output)
+        errors = lean_errors(output)
+        checked = outcome.respond_to?(:checked) ? outcome.checked : nil
+        return Result.unproved(message: errors) if checked.nil?
 
-        Result.counterexample(outcome.counterexample, message: lean_errors(output))
+        noun = checked == 1 ? "combination" : "combinations"
+        summary = "no counterexample found in #{checked} checked #{noun} (not proved)"
+        Result.unproved(message: errors.empty? ? summary : "#{summary}; #{errors}")
+      end
+
+      # Report a counterexample only when Lean itself confirmed the refutation.
+      def refuted(outcome, output)
+        return unproved(outcome, output) unless confirmed_counterexample?(outcome, output)
+
+        detail = outcome.respond_to?(:detail) ? outcome.detail : nil
+        return Result.counterexample(outcome.counterexample, message: lean_errors(output)) unless detail
+
+        message = "left=#{detail.left.inspect}, right=#{detail.right.inspect} (#{detail.operator})"
+        Result.counterexample(outcome.counterexample, message:, location: detail.location)
+      end
+
+      def confirmed_counterexample?(outcome, output)
+        detail = outcome.respond_to?(:detail) ? outcome.detail : nil
+        # Older provers refuted only closed propositions, with no candidate.
+        return outcome.counterexample == {} && output.match?(REFUTED) unless detail
+
+        expected = ["counterexample_claim"]
+        expected << "counterexample_guard" if detail.obligation.guard
+        classifier = Prover::OutcomeClassifier
+        classifier.audit(output.scan(classifier::REPORT), expected) == :proved
+      end
+
+      def disagreement(outcome, output, spec)
+        detail = outcome.respond_to?(:detail) ? outcome.detail : nil
+        inputs = FailureFormatter.format_counterexample(detail&.inputs)
+        subject = inputs && !inputs.empty? ? " (#{inputs})" : ""
+        target = spec ? " while verifying #{label(spec)}" : ""
+        errors = lean_errors(output)
+        base = "IR evaluation and Lean disagreed on candidate counterexample#{subject}#{target}"
+        Result.error(errors.empty? ? base : "#{base}: #{errors}", reason: :counterexample_mismatch)
       end
 
       def environment(outcome, output, spec)
@@ -107,9 +143,7 @@ module RSpecLean
         (start ? lines.drop(start) : lines).first(8).join("\n")
       end
 
-      def label(spec)
-        spec.label
-      end
+      def label(spec) = spec.label
     end
   end
 end

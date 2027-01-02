@@ -103,10 +103,33 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     end
   end
 
+  it "evaluates fetch and comparisons without calling replacement dispatch helpers" do
+    output = isolated(<<~RUBY)
+      ir = RSpecLean::IR
+      value = ir::Literal.new(1)
+      list = ir::ArrayLiteral.new([value])
+      fetch = ir::Send.new(:fetch, list, [ir::Literal.new(-1), ir::Literal.new(0)])
+      claim = ir::Binary.new(:==, fetch, value)
+      class Integer
+        def negative? = raise("unexpected negative?")
+        def public_send(*) = raise("unexpected public_send")
+      end
+      print ir::Evaluator.evaluate(claim, {})
+    RUBY
+    expect(output).to eq("true")
+  end
+
   def intact_after(script) = isolated("#{script}; print RSpecLean::Analyzer::CoreMethods.intact?")
 
   it "accepts this Ruby's own definitions" do
     expect(intact_after("")).to eq("true")
+  end
+
+  it "accepts MRI's delegate definitions when TracePoint or Coverage is active" do
+    expect(intact_after("TracePoint.new(:call) {}.enable")).to eq("true")
+    expect(intact_after('require "coverage"; Coverage.start')).to eq("true")
+    forged = "Integer.class_eval('def abs = self', '<internal:numeric>', 137)"
+    expect(intact_after("TracePoint.new(:call) {}.enable; #{forged}")).to eq("false")
   end
 
   # Ruby 4.1 defines == on these classes and String#valid_encoding? in <internal:string>.

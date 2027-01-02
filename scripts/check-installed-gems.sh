@@ -267,6 +267,6 @@ if output=$(run_test proof.rb 2>&1); then
 fi
 printf '%s\n' "$output" | grep -Eq "$proof_fail" ||
   fail_with_output "violating implementation: expected one failing proof" "$output"
-printf '%s\n' "$output" | grep -Fq 'Verification unproved for Calculator#distance' ||
-  fail_with_output "violating implementation: expected a specification violation" "$output"
+printf '%s\n' "$output" | grep -Fq 'Verification failed with counterexample for Calculator#distance' ||
+  fail_with_output "violating implementation: expected a counterexample failure" "$output"
 printf 'ok: proof rejects the violating implementation\n'

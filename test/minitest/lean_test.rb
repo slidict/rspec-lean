@@ -139,3 +139,90 @@ class MinitestLeanSingletonTest < Minitest::Test
     assert_includes error.message, ".shift"
   end
 end
+
+require "tmpdir"
+require_relative "../../spec/fixtures/integration/calculators"
+
+# Tests the default pipeline's counterexample, disagreement, and unproved
+# display through Minitest::Lean without requiring a real Lean installation.
+# Defines no setup hooks so the parser accepts the proof declarations.
+class MinitestLeanCounterexampleTest < Minitest::Test
+  def test_assert_proof_reports_counterexample_details_without_calling_target_method
+    called = false
+    trace = TracePoint.new(:call) do |tp|
+      called = true if tp.defined_class == OffByOneCalculator && tp.method_id == :increment
+    end
+    assertion_line = nil
+
+    error = with_fake_lean(<<~SH) do
+      if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+      echo "'counterexample_claim' does not depend on any axioms"
+      exit 0
+    SH
+      trace.enable do
+        assert_raises(Minitest::Assertion) do
+          assertion_line = __LINE__ + 2
+          assert_proof OffByOneCalculator, :increment, a: Integer do |a|
+            assert_equal(a + 1, OffByOneCalculator.new.increment(a))
+          end
+        end
+      end
+    end
+
+    refute called
+    assert_includes error.message, "Verification failed with counterexample for OffByOneCalculator#increment"
+    assert_includes error.message, "a=0"
+    assert_includes error.message, "left=2, right=1 (==)"
+    assert_includes error.message, "at #{__FILE__}:#{assertion_line}"
+  end
+
+  def test_assert_proof_raises_verification_error_on_counterexample_disagreement
+    error = with_fake_lean(<<~SH) do
+      if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+      line=$(grep -n ':= by' Proof.lean | head -n 1 | cut -d: -f1)
+      echo "Proof.lean:$((line + 1)):2: error: tactic 'decide' failed" >&2
+      exit 1
+    SH
+      assert_raises(RSpecLean::VerificationError) do
+        assert_proof OffByOneCalculator, :increment, a: Integer do |a|
+          assert_equal(a + 1, OffByOneCalculator.new.increment(a))
+        end
+      end
+    end
+
+    assert_includes error.message, "disagreed"
+    assert_includes error.message, "a=0"
+  end
+
+  def test_assert_proof_reports_checked_count_when_unproved
+    error = with_fake_lean(<<~SH) do
+      if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+      line=$(grep -n ':= by' Proof.lean | head -n 1 | cut -d: -f1)
+      echo "Proof.lean:$((line + 1)):2: error: unsolved goals" >&2
+      exit 1
+    SH
+      assert_raises(Minitest::Assertion) do
+        assert_proof IntegrationCalculator, :distance, a: Integer, b: Integer do |a, b|
+          assert_equal((a - b).abs, IntegrationCalculator.new.distance(a, b))
+        end
+      end
+    end
+
+    assert_includes error.message, "Verification unproved for IntegrationCalculator#distance"
+    assert_match(/no counterexample found in \d+ checked combinations \(not proved\)/, error.message)
+  end
+
+  private
+
+  def with_fake_lean(script)
+    previous = RSpecLean.configuration.lean
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "lean")
+      File.write(path, "#!/bin/sh\n#{script}\n", perm: 0o700)
+      RSpecLean.configuration.lean = path
+      yield
+    end
+  ensure
+    RSpecLean.configuration.lean = previous
+  end
+end

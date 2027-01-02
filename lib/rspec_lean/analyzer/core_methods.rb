@@ -5,7 +5,7 @@ module RSpecLean
     # Check dispatch on every verification, including patches loaded from other files.
     # rubocop:disable-next Metrics/ModuleLength
     module CoreMethods
-      INTEGER = %i[+ - * -@ abs to_s < <= > >= == <=>].freeze
+      INTEGER = %i[+ - * -@ abs bit_length to_s < <= > >= == <=>].freeze
       COMMON = %i[! != == equal?].freeze
       COMPARABLE = %i[< <= > >= ==].freeze
       ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==
@@ -25,7 +25,7 @@ module RSpecLean
       # Compare the immediate Integer hashes without dispatching Integer#==.
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
       # Methods that MRI may define in Ruby as VM delegates to C, and where.
-      DELEGATES = { abs: "<internal:numeric>", "-@": "<internal:numeric>",
+      DELEGATES = { abs: "<internal:numeric>", bit_length: "<internal:numeric>", "-@": "<internal:numeric>",
                     valid_encoding?: ("<internal:string>" if RUBY_4_1) }.freeze
 
       module_function
@@ -77,7 +77,7 @@ module RSpecLean
       end
 
       def values_intact?
-        builtins?(String, String, %i[+ == to_s codepoints encoding valid_encoding?]) && encoding_intact? &&
+        builtins?(String, String, %i[+ == to_s codepoints bytesize encoding valid_encoding?]) && encoding_intact? &&
           builtins?(String, BasicObject, %i[! != equal?]) &&
           builtins?(NilClass, NilClass, %i[nil?]) &&
           every?([Integer, String, TrueClass, FalseClass]) { |type| builtins?(type, Kernel, %i[nil?]) }
@@ -139,8 +139,10 @@ module RSpecLean
         expected && file == expected && delegate?(method)
       end
 
-      # Ruby source cannot compile to this instruction outside MRI's own files, even
-      # when it is evaluated under an <internal:...> file name.
+      # Ruby source cannot compile to these instructions outside MRI's own files,
+      # even when it is evaluated under an <internal:...> file name. MRI emits
+      # opt_invokebuiltin_delegate_leave normally and opt_invokebuiltin_delegate
+      # when tracing or coverage is enabled.
       def delegate?(method)
         return false unless defined?(RubyVM::InstructionSequence)
 
@@ -151,19 +153,27 @@ module RSpecLean
         delegate_body?(body)
       end
 
+      def delegate_op?(name)
+        identical?(name, :opt_invokebuiltin_delegate_leave) || identical?(name, :opt_invokebuiltin_delegate)
+      end
+
+      def delegate_step(expected, name)
+        return :leave if identical?(expected, :delegate) && delegate_op?(name)
+        return :done if identical?(expected, :leave) && identical?(name, :leave)
+
+        nil
+      end
+
       # Ignore line numbers and event markers before destructuring instructions.
       # Only the checked ALL and destructuring read the arrays.
       def delegate_body?(body)
-        expected = :opt_invokebuiltin_delegate_leave
+        expected = :delegate
         every?(body) do |entry|
           next true unless entry.is_a?(Array)
 
           name, = entry
-          next false unless identical?(name, expected)
-
-          expected = identical?(name, :leave) ? nil : :leave
-          true
-        end && identical?(expected, nil)
+          expected = delegate_step(expected, name)
+        end && identical?(expected, :done)
       end
     end
   end

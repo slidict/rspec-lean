@@ -30,14 +30,21 @@ module FakeProcesses
   def gone?(pid)
     20.times do
       Process.kill(0, pid)
-      stat = "/proc/#{pid}/stat"
-      return true if File.exist?(stat) && File.read(stat)[/\) (\w)/, 1] == "Z"
+      return true if zombie?(pid)
 
       sleep 0.1
     end
-    false
+    Process.kill(0, pid)
+    zombie?(pid)
   rescue Errno::ESRCH
     true
+  end
+
+  def zombie?(pid)
+    File.read("/proc/#{pid}/stat")[/.*\) (\w)/, 1] == "Z"
+  rescue Errno::ENOENT
+    Process.kill(0, pid)
+    false
   end
 
   # Makes removing any workspace but dir fail; the paths go to leaked.

@@ -29,7 +29,7 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
     end
   end
 
-  def self.refuses(title, name, body, as: :unproved)
+  def self.refuses(title, name, body, as: :counterexample)
     it("does not prove #{title}") do
       result = status(name, body)
       expect(result.status).to eq(as), result.inspect
@@ -113,22 +113,23 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
            "expect(subject.at(xs, index)).to eq(0) if index < -xs.length && index >= -100"
     proves "the default for bounded indexes of an empty array", :at,
            "expect(subject.at(xs, index)).to eq(0) if xs.empty? && index >= -100 && index <= 100"
-    refuses "an unrestricted index even on an empty array", :at, "expect(subject.at([], index)).to eq(0)"
+    refuses "an unrestricted index even on an empty array", :at, "expect(subject.at([], index)).to eq(0)",
+            as: :unproved
     refuses "an overflowing index in a proof block", :at,
-            "expect([].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)).to eq(0)"
+            "expect([].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0)).to eq(0)", as: :unproved
     refuses "an underflowing index in a call", :at,
-            "expect(subject.at([], #{RbConfig::LIMITS.fetch('LONG_MIN') - 1})).to eq(0)"
+            "expect(subject.at([], #{RbConfig::LIMITS.fetch('LONG_MIN') - 1})).to eq(0)", as: :unproved
     refuses "an overflowing index in a condition with an empty branch", :at,
             "if [].fetch(#{RbConfig::LIMITS.fetch('LONG_MAX') + 1}, 0) > 0\nend\n" \
-            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
+            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))", as: :unproved
     refuses "an overflowing index in an elsif condition", :at,
             "if xs.empty?\nelsif [].fetch(#{RbConfig::LIMITS.fetch('LONG_MIN') - 1}, 0) > 0\nend\n" \
-            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
+            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))", as: :unproved
     proves "a condition whose index an outer condition bounds", :at,
            "if index >= -100 && index <= 100\nif [].fetch(index, 0) > 0\nend\nend\n" \
            "expect(subject.at(xs, 0)).to eq(subject.at(xs, 0))"
     refuses "overflow in a map even when only its length matters", :at,
-            "expect(xs.map { |i| subject.at([], i) }.length).to eq(xs.length)"
+            "expect(xs.map { |i| subject.at([], i) }.length).to eq(xs.length)", as: :unproved
     proves "the first element for index 0", :at, "expect(subject.at([7] + xs, 0)).to eq(7)"
     proves "the last of a single element by -1", :at, "expect(subject.at([7], -1)).to eq(7)"
     proves "the first of two elements by -2", :at, "expect(subject.at([7, 8], -2)).to eq(7)"
@@ -155,7 +156,7 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
 
   describe "guards and preconditions" do
     refuses "a claim under an unsatisfiable guard", :doubled,
-            "expect(subject.doubled(xs).length).to eq(0) if xs.length < 0"
+            "expect(subject.doubled(xs).length).to eq(0) if xs.length < 0", as: :unproved
     proves "a guard on the length", :doubled, "expect(subject.doubled(xs).length).to be >= 2 if xs.length >= 2"
   end
 
@@ -163,7 +164,7 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
     result = status(:doubled, "assert_equal(xs.length, SampleLists.new.doubled(xs).length)", :minitest)
     expect(result.status).to eq(:proved), result.inspect
     result = status(:doubled, "assert_equal(xs.sum * 3, SampleLists.new.doubled(xs).sum)", :minitest)
-    expect(result.status).to eq(:unproved), result.inspect
+    expect(result.status).to eq(:counterexample), result.inspect
   end
 
   it "checks both signed long limits and refuses overflow through Minitest" do
@@ -216,8 +217,8 @@ RSpec.describe RSpecLean::Verifier, "array proofs", :lean do
 
     it "rejects an expected value that Ruby does not compute" do
       body = "expect(subject.at([1, 2, 3], -4)).to eq(1)"
-      expect(status(:at, body).status).to eq(:unproved)
-      expect(status(:backwards, "expect(subject.backwards([1, 2])).to eq([1, 2])").status).to eq(:unproved)
+      expect(status(:at, body).status).to eq(:counterexample)
+      expect(status(:backwards, "expect(subject.backwards([1, 2])).to eq([1, 2])").status).to eq(:counterexample)
     end
   end
 end

@@ -65,7 +65,7 @@ RSpec.describe RSpecLean::Prover::Runner do
   def simulate(script)
     Dir.mktmpdir do |dir|
       path = "#{dir}/lean"
-      File.write(path, "#!/bin/sh\n#{script}", perm: 0o700)
+      File.write(path, "#!/bin/sh\n[ \"$2\" = Warmup.lean ] && exit 0\n#{script}", perm: 0o700)
       described_class.new(lean: path).run(theorem)
     end
   end
@@ -94,7 +94,7 @@ RSpec.describe RSpecLean::Prover::Runner, "error locations" do
   def simulate(script)
     Dir.mktmpdir do |dir|
       path = "#{dir}/lean"
-      File.write(path, "#!/bin/sh\n#{script}", perm: 0o700)
+      File.write(path, "#!/bin/sh\n[ \"$2\" = Warmup.lean ] && exit 0\n#{script}", perm: 0o700)
       described_class.new(lean: path).run(theorem)
     end
   end
@@ -136,14 +136,17 @@ RSpec.describe RSpecLean::Prover::Runner, "with Lean", :lean do
     expect(result).to be_proved, result.inspect
   end
 
-  it "rejects a failing second obligation" do
+  it "rejects a failing second obligation with a counterexample" do
     bad = item.with(claim: binary(:>, a, b))
-    expect(described_class.new.run(theorem.with(obligations: [item, bad])).outcome).to eq(:not_proved)
+    result = described_class.new.run(theorem.with(obligations: [item, bad]))
+    expect(result.outcome).to eq(:counterexample)
+    expect(result.counterexample).to eq(a: 0, b: 0)
   end
 
-  it "rejects faults outside the representative inputs" do
+  it "finds faults outside the representative inputs via extracted literals and neighbors" do
     result = described_class.new.run(theorem.with(target: target.with(body: wrong)))
-    expect(result.outcome).to eq(:not_proved), result.inspect
+    expect(result.outcome).to eq(:counterexample), result.inspect
+    expect(result.counterexample).not_to be_empty
   end
 
   it "enforces the deadline" do
@@ -250,12 +253,16 @@ RSpec.describe RSpecLean::Prover::Runner, "guard reachability", :lean do
     expect(result).to be_proved, result.inspect
   end
 
-  it "leaves unreachable guards and false guarded claims unproved" do
+  it "leaves unreachable guards unproved and refutes false guarded claims" do
     unreachable = item.with(guard: binary(:>, a, a))
     false_claim = item.with(guard: binary(:>, a, b), claim: binary(:<, a, b))
-    [unreachable, false_claim].each do |obligation|
-      expect(described_class.new.run(theorem.with(obligations: [obligation])).outcome).to eq(:not_proved)
-    end
+    unreachable_result = described_class.new.run(theorem.with(obligations: [unreachable]))
+    expect(unreachable_result.outcome).to eq(:not_proved)
+    expect(unreachable_result.checked).to eq(0)
+
+    false_result = described_class.new.run(theorem.with(obligations: [false_claim]))
+    expect(false_result.outcome).to eq(:counterexample)
+    expect(false_result.counterexample[:a]).to be > false_result.counterexample[:b]
   end
 end
 

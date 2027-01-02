@@ -13,7 +13,9 @@ method kind (`:instance` or `:singleton`), ordered parameter types, original blo
 syntax and declaration location (file and line).
 Equality requires the same block object and matching fields. The block supplies
 identity and source location only. The parser will read its source. The verifier
-never executes the block or samples inputs.
+never executes the block, instantiates the target class, or invokes user
+methods; any pre-proof counterexample search evaluates the IR purely inside the
+gem.
 
 `RSpecLean::Outcome` evaluates the declaration through `RSpecLean.verify`.
 A callable set via `RSpecLean.configure { |config| config.verifier = verifier }`
@@ -30,8 +32,10 @@ through its strategy, so Lean proves the strategy's source, not the generated
 downloaded, SHA-256 verified, and cached in `config.cache_dir` / `RSPEC_LEAN_CACHE_DIR`
 unless `config.auto_download = false` or `RSPEC_LEAN_OFFLINE=1`, and its loaded files are
 hashed again against a pinned digest each time it is used), `config.timeout`
-limits each Lean run in seconds (default 10), `config.download_timeout` limits a
-first-time download in seconds (default `nil`, no overall limit), and `RSpecLean.install_lean!`
+limits each Lean proof run in seconds (default 10), `config.startup_timeout`
+separately limits Lean's initial startup warm-up in seconds (default 60, or `config.timeout` when that is longer) so
+cold startup time is not counted toward `config.timeout`, `config.download_timeout`
+limits a first-time download in seconds (default `nil`, no overall limit), and `RSpecLean.install_lean!`
 pre-populates the cache for offline CI. Only the prover starts processes or writes temporary files.
 
 Both gems ship `lib/rspec_lean`. `require "rspec_lean"` loads neither framework.
@@ -248,7 +252,9 @@ both branches and equality.
 The single distance expectation covers all integer pairs. Adding
 `return 0 if a == 1_000_000 && b == 0` at the start of `distance` passes
 all 16 cases but must never prove. The correct distance there is 1,000,000.
-Both the guarded return and the equivalent conditional are `unproved`.
+Because the pre-proof IR search includes integer literals from the method and
+conditions and Lean confirms the refutation, both the guarded return and the
+equivalent conditional fail with `counterexample` (`a=1000000, b=0`).
 
 ## Verification statuses
 
@@ -274,11 +280,26 @@ The default verifier maps its stages to these statuses:
 
 - Source outside the supported subset gives `unsupported` with the reason and
   its location (`file`, line and, when known, column).
-- A failed Lean proof gives `unproved` with Lean's error. It gives
-  `counterexample` only when Lean itself refutes the proposition.
-- A missing Lean executable, a timeout or a crash gives `error` with `reason`
-  `:lean_unavailable`, `:timeout` or `:crashed`. A failed axiom audit gives
-  `error` with `:forbidden`.
+- Before running a universal Lean proof, the prover evaluates the IR purely on
+  small candidate inputs (integers, literals and their neighbors, strings,
+  booleans, and integer arrays), skipping combinations that do not satisfy a
+  precondition (`if`). When it finds a failing combination, Lean checks the
+  concrete instance under the same axiom audit. Only when Lean confirms that
+  the precondition holds, the claim is false, and the displayed comparison
+  operands match the concrete computation does verification report
+  `counterexample`, showing the argument values, left and right values of the
+  failed condition, and its file and line. Both adapters show the same values:
+  for `expect(x).to eq(y)` and `assert_equal(y, x)`, left is `x` and right is
+  `y`. A Boolean claim such as `assert(x)` shows `right=true`. If IR evaluation
+  and Lean disagree, verification reports `error` with reason
+  `:counterexample_mismatch` instead of a counterexample. If Lean reaches its
+  recursion, heartbeat or memory limit while checking the instance, verification gives `unproved` with Lean's error.
+- When no counterexample is found and the Lean proof fails, verification gives
+  `unproved` with the count of checked combinations (worded so it cannot be
+  read as proved) and Lean's error.
+- A missing Lean executable, a timeout (proof or startup) or a crash gives
+  `error` with `reason` `:lean_unavailable`, `:timeout` or `:crashed`. A failed
+  axiom audit gives `error` with `:forbidden`.
 
 An `error` raises `RSpecLean::VerificationError`. Minitest reports it as an
 error. RSpec has no separate error status for examples, so it reports a

@@ -22,7 +22,9 @@ class MinitestLeanProofTest < Minitest::Test
         assert_equal(a + 1, OffByOneCalculator.new.increment(a))
       end
     end
-    assert_includes error.message, "Verification unproved for OffByOneCalculator#increment"
+    assert_includes error.message, "Verification failed with counterexample for OffByOneCalculator#increment"
+    assert_includes error.message, "a=0"
+    assert_includes error.message, "left=2, right=1 (==)"
   end
 
   def test_does_not_prove_a_distance_trapped_at_one_million
@@ -32,7 +34,9 @@ class MinitestLeanProofTest < Minitest::Test
         assert_equal((a - b).abs, TrappedDistance.new.distance(a, b))
       end
     end
-    assert_includes error.message, "Verification unproved for TrappedDistance#distance"
+    assert_includes error.message, "Verification failed with counterexample for TrappedDistance#distance"
+    assert_includes error.message, "a=1000000, b=0"
+    assert_includes error.message, "left=0, right=1000000 (==)"
   end
 
   def test_proves_an_optional_integer_with_an_unless_guard
@@ -50,7 +54,9 @@ class MinitestLeanProofTest < Minitest::Test
         assert_nil(Label.new.flag(enabled))
       end
     end
-    assert_includes error.message, "Verification unproved for Label#flag"
+    assert_includes error.message, "Verification failed with counterexample for Label#flag"
+    assert_includes error.message, "enabled=true"
+    assert_includes error.message, "left=false, right=nil (==)"
   end
 
   def test_proves_class_method_and_eigenclass_with_keyword_arguments
@@ -78,7 +84,7 @@ class MinitestLeanProofTest < Minitest::Test
         assert_equal(subtrahend - minuend, WrongKeywordCalculator.difference(minuend:, subtrahend:))
       end
     end
-    assert_includes error.message, "Verification unproved for WrongKeywordCalculator.difference"
+    assert_includes error.message, "Verification failed with counterexample for WrongKeywordCalculator.difference"
   end
 
   private

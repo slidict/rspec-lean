@@ -9,16 +9,16 @@ require_relative "support/lean_toolchain"
 # What each example in the fixtures must report.
 SHARED_STATUSES = {
   "IntegrationCalculator#distance" => "proved",
-  "OffByOneCalculator#increment" => "unproved",
-  "TrappedDistance#distance" => "unproved",
-  "EarlyReturnDistance#distance" => "unproved",
+  "OffByOneCalculator#increment" => "counterexample",
+  "TrappedDistance#distance" => "counterexample",
+  "EarlyReturnDistance#distance" => "counterexample",
   "ClassMethodCalculator.shift" => "proved",
   "ClassMethodCalculator.difference" => "proved",
   "ModuleFunctionCalculator.clamp_nonneg" => "proved",
-  "WrongKeywordCalculator.difference" => "unproved",
+  "WrongKeywordCalculator.difference" => "counterexample",
   "IntegrationList#doubled" => "proved",
-  "TripledList#doubled" => "unproved",
-  "EmptyTrapList#total" => "unproved",
+  "TripledList#doubled" => "counterexample",
+  "EmptyTrapList#total" => "counterexample",
   "DestructiveList#doubled" => "unsupported"
 }.freeze
 RSPEC_STATUSES = {
@@ -90,15 +90,18 @@ RSpec.describe "Integration with RSpec only" do
 
     results = IntegrationProcess.rspec
     expect(results.transform_values(&:first)).to eq(RSPEC_STATUSES)
-    expect(results["Label proves #flag"][2]).to include("Verification unproved")
-    expect(results["OffByOneCalculator proves #increment"][2]).to include("Verification unproved")
+    expect(results["Label proves #flag"][2]).to include("Verification failed with counterexample", "enabled=true")
+    expect(results["OffByOneCalculator proves #increment"][2])
+      .to include("Verification failed with counterexample for OffByOneCalculator#increment", "a=0")
     expect(results["WrongKeywordCalculator proves .difference"][2])
-      .to include("Verification unproved for WrongKeywordCalculator.difference")
-    expect(results["TripledList proves #doubled"][2]).to include("Verification unproved for TripledList#doubled")
-    expect(results["EmptyTrapList proves #total"][2]).to include("Verification unproved for EmptyTrapList#total")
+      .to include("Verification failed with counterexample for WrongKeywordCalculator.difference")
+    expect(results["TripledList proves #doubled"][2])
+      .to include("Verification failed with counterexample for TripledList#doubled")
+    expect(results["EmptyTrapList proves #total"][2])
+      .to include("Verification failed with counterexample for EmptyTrapList#total", "xs=[]")
     expect(results["DestructiveList proves #doubled"][2]).to include("Verification unsupported", "map!")
     expect(results["EarlyReturnDistance proves #distance"][2])
-      .to include("Verification unproved")
+      .to include("Verification failed with counterexample", "a=1000000, b=0")
   end
 end
 
@@ -125,11 +128,11 @@ RSpec.describe "Integration with Minitest only" do
 
     results, output = IntegrationProcess.minitest
     expect(results).to eq(MINITEST_RESULTS)
-    expect(output).to include("Verification unproved for OffByOneCalculator#increment",
-                              "Verification unproved for WrongKeywordCalculator.difference",
-                              "Verification unproved for EarlyReturnDistance#distance",
-                              "Verification unproved for TripledList#doubled",
-                              "Verification unproved for EmptyTrapList#total",
+    expect(output).to include("Verification failed with counterexample for OffByOneCalculator#increment",
+                              "Verification failed with counterexample for WrongKeywordCalculator.difference",
+                              "Verification failed with counterexample for EarlyReturnDistance#distance",
+                              "Verification failed with counterexample for TripledList#doubled",
+                              "Verification failed with counterexample for EmptyTrapList#total",
                               "Verification unsupported for DestructiveList#doubled")
   end
 

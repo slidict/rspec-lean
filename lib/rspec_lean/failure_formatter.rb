@@ -30,7 +30,7 @@ module RSpecLean
     end
 
     def counterexample_detail(result)
-      join_details(format_counterexample(result.counterexample), result.message)
+      join_details(format_counterexample(result.counterexample), result.message, at(result.location))
     end
 
     def at(location)

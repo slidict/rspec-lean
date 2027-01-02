@@ -142,4 +142,4 @@ end
 
 With the original implementation, all 16 cases and the proof pass. With the
 replacement, all 16 cases still pass, and the proof fails with a nonzero status
-and `Verification unproved for Calculator#distance`.
+and `Verification failed with counterexample for Calculator#distance`.
