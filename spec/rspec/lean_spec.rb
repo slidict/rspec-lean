@@ -175,3 +175,113 @@ RSpec.describe RSpec::Lean, "error status" do
     expect(result.exception.cause).to equal(original)
   end
 end
+
+require "tempfile"
+require_relative "../fixtures/integration/calculators"
+
+RSpec.describe RSpec::Lean, "counterexample reporting through prove" do
+  def run_prove_source(source, lean_script)
+    previous = RSpecLean.configuration.lean
+    Dir.mktmpdir do |dir|
+      lean_path = File.join(dir, "lean")
+      File.write(lean_path, "#!/bin/sh\n#{lean_script}\n", perm: 0o700)
+      spec_path = File.join(dir, "proof_spec.rb")
+      File.write(spec_path, source)
+      RSpecLean.configuration.lean = lean_path
+      result = nil
+      RSpec::Core::Sandbox.sandboxed do
+        load(spec_path)
+        group = RSpec.world.example_groups.first
+        group.run(RSpec::Core::NullReporter)
+        result = group.examples.first.execution_result
+      end
+      [result, spec_path]
+    end
+  ensure
+    RSpecLean.configuration.lean = previous
+  end
+
+  it "reports inputs, failed condition line, and left/right values without calling the target method" do
+    source = <<~RUBY
+      # frozen_string_literal: true
+
+      RSpec.describe OffByOneCalculator do
+        prove :increment, a: Integer do |a|
+          expect(subject.increment(a)).to eq(a + 1)
+        end
+      end
+    RUBY
+    called = false
+    trace = TracePoint.new(:call) do |tp|
+      called = true if tp.defined_class == OffByOneCalculator && tp.method_id == :increment
+    end
+
+    execution = nil
+    spec_path = nil
+    trace.enable do
+      execution, spec_path = run_prove_source(source, <<~SH)
+        if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+        echo "'counterexample_claim' does not depend on any axioms"
+        exit 0
+      SH
+    end
+
+    expect(called).to be(false)
+    expect(execution.status).to eq(:failed)
+    expect(execution.exception).to be_a(RSpec::Expectations::ExpectationNotMetError)
+    expect(execution.exception.message).to include(
+      "Verification failed with counterexample for OffByOneCalculator#increment",
+      "a=0",
+      "left=2, right=1 (==)",
+      "at #{spec_path}:5"
+    )
+  end
+
+  it "raises VerificationError when IR evaluation and Lean disagree on a counterexample" do
+    source = <<~RUBY
+      # frozen_string_literal: true
+
+      RSpec.describe OffByOneCalculator do
+        prove :increment, a: Integer do |a|
+          expect(subject.increment(a)).to eq(a + 1)
+        end
+      end
+    RUBY
+    execution, = run_prove_source(source, <<~SH)
+      if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+      line=$(grep -n ':= by' Proof.lean | head -n 1 | cut -d: -f1)
+      echo "Proof.lean:$((line + 1)):2: error: tactic 'decide' failed" >&2
+      exit 1
+    SH
+
+    expect(execution.status).to eq(:failed)
+    expect(execution.exception).to be_a(RSpecLean::VerificationError)
+    expect(execution.exception.message).to include("disagreed", "a=0")
+  end
+
+  it "reports checked combinations clearly as unproved when no counterexample is found" do
+    source = <<~RUBY
+      # frozen_string_literal: true
+
+      RSpec.describe IntegrationCalculator do
+        prove :distance, a: Integer, b: Integer do |a, b|
+          expect(subject.distance(a, b)).to eq((a - b).abs)
+        end
+      end
+    RUBY
+    execution, = run_prove_source(source, <<~SH)
+      if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+      line=$(grep -n ':= by' Proof.lean | head -n 1 | cut -d: -f1)
+      echo "Proof.lean:$((line + 1)):2: error: unsolved goals" >&2
+      exit 1
+    SH
+
+    expect(execution.status).to eq(:failed)
+    expect(execution.exception).to be_a(RSpec::Expectations::ExpectationNotMetError)
+    expect(execution.exception.message).to include(
+      "Verification unproved for IntegrationCalculator#distance",
+      "checked combinations (not proved)"
+    )
+    expect(execution.exception.message).to match(/no counterexample found in \d+ checked combinations \(not proved\)/)
+  end
+end

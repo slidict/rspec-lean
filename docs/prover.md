@@ -38,7 +38,12 @@ Proofs run on the toolchain in the gem's `lean-toolchain` file. Resolution order
    extracted or cached, and an extracted tree whose runtime records do not
    match the pinned digest is not cached either.
 
-`timeout` limits each Lean run only. `download_timeout` (default `nil`, no
+`timeout` limits each Lean proof run only (default 10 seconds).
+`startup_timeout` (default 60 seconds) separately limits Lean's first startup
+warm-up per resolved Lean binary in a Ruby process: before the first proof run,
+the runner compiles a trivial `Warmup.lean` module under `startup_timeout` so
+cold startup overhead (such as initial OS or antivirus scanning on Windows) is
+not charged against `timeout`. `download_timeout` (default `nil`, no
 overall limit) separately limits a first-time install: waiting for another
 process that is installing into the same cache, the download and the
 extraction. A download that runs out of time is removed and reported as
@@ -88,20 +93,45 @@ only to reject a declaration that cannot be expressed.
 
 Other witnesses and nonlinear arithmetic may leave valid claims unproved.
 
-Only `proved` passes. Every claim and guard proof needs a successful Lean run
-and an axiom report limited to `propext`, `Classical.choice` and `Quot.sound`.
+Only `proved` passes. Every claim, guard, and counterexample confirmation proof
+needs a successful Lean run and an axiom report limited to `propext`,
+`Classical.choice` and `Quot.sound`.
 Forbidden constructs, warnings about admitted proofs or failed audits give
-`forbidden`. Unsupported parameter or return types (anything but Integer, Boolean and
+`forbidden`. Unsupported parameter or return types (anything but Integer, String, Boolean and
 Integer arrays) give `unsupported` before Lean starts.
-Errors located inside a generated proof, from its `by` to its axiom report,
-give `not_proved` unless Ruby independently finds
-a false unguarded literal comparison with no parameters (`counterexample`,
-empty assignment). Missing or non-executable binaries give `lean_unavailable`.
+
+Before running a universal proof, the runner performs a bounded, pure IR search
+(`RSpecLean::Counterexample::Search` using `RSpecLean::IR::Evaluator`) without
+calling user Ruby methods or instantiating target classes. Candidate values
+cover small integers (`0`, `1`, `-1`, `2`, `-2`, and more) together with
+integer literals from the method and conditions plus their neighbors (`n - 1`,
+`n + 1`), booleans, UTF-8 strings (empty, literals, and fresh strings), and
+integer arrays (empty, small, duplicate, order-sensitive, and extracted
+literals). Combinations that fail every obligation's guard (`if`) are not
+counted, and the search is capped by maximum checked combinations, maximum
+attempts, and a wall-clock time limit.
+
+When the search finds a failing combination, the runner builds a concrete Lean
+module binding the parameters to those exact values and runs Lean to prove that
+the guard holds (when present) and the claim evaluates to `false`. Only when
+Lean proves and audits that concrete module does the runner report
+`counterexample` (with the inputs, left and right values, operator, and failed
+obligation location). If Lean fails inside the confirmation proof, the IR
+evaluator and Lean disagreed; the runner reports `disagreement` (mapped by
+`Verifier` to `error` with reason `:counterexample_mismatch`), never a
+counterexample.
+
+When no counterexample is found, the runner runs the universal proof. Errors
+located inside a generated proof, from its `by` to its axiom report, give
+`not_proved` together with the number of precondition-satisfying combinations
+checked, which `Verifier` formats as `unproved` while making clear the property
+was not proved. Missing or non-executable binaries give `lean_unavailable`.
 Other spawn failures, signals, unexpected exits and exit 1 with any error
 outside the generated proofs, such as a failed import at `Proof.lean:1:0`,
 give `crashed`. Output over 1 MiB on either stream is cut there and gives
-`crashed` unless the proof succeeded. Exceeding the deadline gives `timeout`. Results retain process status and
-both output streams.
+`crashed` unless the proof succeeded. Exceeding either `startup_timeout` during
+warm-up or `timeout` during a proof gives `timeout`. Results retain process
+status and both output streams.
 
 Each run uses one Lean worker in a disposable private directory. The wall
 limit defaults to 10 seconds (`timeout:`). Expiry kills the process group,

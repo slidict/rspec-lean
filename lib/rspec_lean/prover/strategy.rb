@@ -2,6 +2,7 @@
 
 require_relative "../generator/expression_generator"
 require_relative "list_support"
+require_relative "counterexample_proof"
 require_relative "fetch_bounds"
 require_relative "proof_spans"
 
@@ -137,6 +138,7 @@ module RSpecLean
       include Terms
       include ListSupport
       include FetchBounds
+      include CounterexampleProof
       extend ProofSpans
 
       OPS = IR::ARITHMETIC.to_h { |op| [op, op.to_s] }.merge(
@@ -155,8 +157,7 @@ module RSpecLean
         target = @theorem.target
         return unless supported?(target)
 
-        definition = "noncomputable def subject #{parameters(target)} : #{TYPES.fetch(target.body.type)} := " \
-                     "#{emit(target.body)}"
+        definition = subject_definition(target)
         proofs = @theorem.obligations.each_with_index.map { |item, i| proof(item, i) }.join("\n")
         <<~LEAN
           #{RECURSION}
@@ -170,6 +171,11 @@ module RSpecLean
       end
 
       private
+
+      def subject_definition(target)
+        "noncomputable def subject #{parameters(target)} : #{TYPES.fetch(target.body.type)} := " \
+          "#{emit(target.body)}"
+      end
 
       def supported?(target)
         params = target.parameters + @theorem.parameters
