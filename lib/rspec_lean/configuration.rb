@@ -15,7 +15,8 @@ module RSpecLean
     DEFAULT_TIMEOUT = 10
     DEFAULT_STARTUP_TIMEOUT = 60
 
-    attr_accessor :verifier, :lean, :timeout, :startup_timeout, :auto_download, :cache_dir, :download_timeout
+    attr_accessor :verifier, :lean, :timeout, :auto_download, :cache_dir, :download_timeout
+    attr_writer :startup_timeout
 
     def initialize
       reset!
@@ -24,11 +25,19 @@ module RSpecLean
     def reset!
       @lean = DEFAULT_LEAN
       @timeout = DEFAULT_TIMEOUT
-      @startup_timeout = DEFAULT_STARTUP_TIMEOUT
+      @startup_timeout = nil
       @auto_download = nil
       @cache_dir = nil
       @download_timeout = nil
       @verifier = method(:verify_with_lean)
+    end
+
+    # Unless set, at least `timeout`: a limit raised for a slow machine must
+    # also leave room for Lean's first startup.
+    def startup_timeout
+      return @startup_timeout unless @startup_timeout.nil?
+
+      timeout.is_a?(Numeric) ? [DEFAULT_STARTUP_TIMEOUT, timeout].max : DEFAULT_STARTUP_TIMEOUT
     end
 
     # The only place that starts processes: a Prover::Runner per verification.

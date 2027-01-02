@@ -24,6 +24,8 @@ module RSpecLean
       ALLOWED = %w[propext Classical.choice Quot.sound].freeze
       REPORT = /^'(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])\r?$/
       LOCATED_ERROR = /^Proof\.lean:(\d+):(\d+): error\b/
+      # Lean gave up on a proof, which says nothing about whether the goal is true.
+      LIMIT = /maximum recursion depth has been reached|\(deterministic\) timeout|deep recursion was detected/
       # Bytes kept from each output stream. More than this means Lean misbehaved.
       OUTPUT_LIMIT = 1024**2
 
@@ -113,7 +115,11 @@ module RSpecLean
         case result.outcome
         when :proved then result.with(outcome: :counterexample, counterexample: candidate.inputs,
                                       detail: candidate, checked:)
-        when :not_proved then result.with(outcome: :disagreement, counterexample: nil, detail: candidate, checked:)
+        when :not_proved
+          # Leave checked unset: the search did find a candidate, but Lean could not check it.
+          return result if "#{result.stdout}\n#{result.stderr}".match?(LIMIT)
+
+          result.with(outcome: :disagreement, counterexample: nil, detail: candidate, checked:)
         else result.with(detail: candidate, checked:)
         end
       end

@@ -33,7 +33,7 @@ downloaded, SHA-256 verified, and cached in `config.cache_dir` / `RSPEC_LEAN_CAC
 unless `config.auto_download = false` or `RSPEC_LEAN_OFFLINE=1`, and its loaded files are
 hashed again against a pinned digest each time it is used), `config.timeout`
 limits each Lean proof run in seconds (default 10), `config.startup_timeout`
-separately limits Lean's initial startup warm-up in seconds (default 60) so
+separately limits Lean's initial startup warm-up in seconds (default 60, or `config.timeout` when that is longer) so
 cold startup time is not counted toward `config.timeout`, `config.download_timeout`
 limits a first-time download in seconds (default `nil`, no overall limit), and `RSpecLean.install_lean!`
 pre-populates the cache for offline CI. Only the prover starts processes or writes temporary files.
@@ -290,7 +290,8 @@ The default verifier maps its stages to these statuses:
   `counterexample`, showing the argument values, left and right values of the
   failed condition, and its file and line. If IR evaluation and Lean disagree,
   verification reports `error` with reason `:counterexample_mismatch` instead of
-  a counterexample.
+  a counterexample. If Lean reaches its recursion or heartbeat limit while
+  checking the instance, verification gives `unproved` with Lean's error.
 - When no counterexample is found and the Lean proof fails, verification gives
   `unproved` with the count of checked combinations (worded so it cannot be
   read as proved) and Lean's error.

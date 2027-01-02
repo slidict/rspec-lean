@@ -149,6 +149,17 @@ RSpec.describe RSpecLean::Configuration do
     expect(config.verifier).to respond_to(:call)
   end
 
+  it "gives startup at least the configured timeout unless startup_timeout is set" do
+    config = described_class.new
+    expect(config.startup_timeout).to eq(60)
+    config.timeout = 180
+    expect(config.startup_timeout).to eq(180)
+    config.startup_timeout = 30
+    expect(config.startup_timeout).to eq(30)
+    config.reset!
+    expect(config.startup_timeout).to eq(60)
+  end
+
   it "passes download_timeout to the runner separately from timeout" do
     config = described_class.new
     config.lean = "/nonexistent/lean"

@@ -106,6 +106,29 @@ RSpec.describe RSpecLean::Prover::Runner, "counterexample confirmation and disag
     end
   end
 
+  it "reports unproved, not a disagreement, when Lean reaches a limit while checking a candidate" do
+    strategy = RSpecLean::Prover::Strategy.new(bad_theorem)
+    candidate = RSpecLean::Counterexample::Search.new.call(bad_theorem).candidate
+    ((line, column),), = RSpecLean::Prover::Strategy.proof_spans(strategy.counterexample_source(candidate))
+
+    ["maximum recursion depth has been reached",
+     "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"].each do |error|
+      Dir.mktmpdir do |dir|
+        lean = fake_lean(dir, <<~SH)
+          if [ "$2" = "Warmup.lean" ]; then exit 0; fi
+          echo 'Proof.lean:#{line}:#{column}: error: #{error}'
+          exit 1
+        SH
+        result = described_class.new(lean:).run(bad_theorem)
+        expect(result.outcome).to eq(:not_proved)
+        verified = RSpecLean::Verifier.interpret(result, nil)
+        expect(verified).to be_unproved
+        expect(verified.message).to include(error)
+        expect(verified.message).not_to include("no counterexample found")
+      end
+    end
+  end
+
   it "requires Lean to confirm the guard as well as the claim for a guarded counterexample" do
     guard = binary(:>, a, b)
     guarded_bad = ir::Obligation.new(claim: binary(:<, a, b), guard:,

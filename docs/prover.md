@@ -39,7 +39,7 @@ Proofs run on the toolchain in the gem's `lean-toolchain` file. Resolution order
    match the pinned digest is not cached either.
 
 `timeout` limits each Lean proof run only (default 10 seconds).
-`startup_timeout` (default 60 seconds) separately limits Lean's first startup
+`startup_timeout` (default 60 seconds, or `config.timeout` when that is longer) separately limits Lean's first startup
 warm-up per resolved Lean binary in a Ruby process: before the first proof run,
 the runner compiles a trivial `Warmup.lean` module under `startup_timeout` so
 cold startup overhead (such as initial OS or antivirus scanning on Windows) is
@@ -124,7 +124,10 @@ the guard holds (when present) and the claim evaluates to `false`. For a
 comparison, Lean also checks each operand against the value to display. Only when
 Lean proves and audits that concrete module does the runner report
 `counterexample` (with the inputs, left and right values, operator, and failed
-obligation location). If Lean fails inside the confirmation proof, the IR
+obligation location). If Lean reaches its recursion or heartbeat limit inside
+the confirmation proof, for example on a list of several thousand elements, the
+runner reports `not_proved` with Lean's error and no count of checked
+combinations. If Lean fails there for any other reason, the IR
 evaluator and Lean disagreed; the runner reports `disagreement` (mapped by
 `Verifier` to `error` with reason `:counterexample_mismatch`), never a
 counterexample.
