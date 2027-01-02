@@ -8,10 +8,12 @@ module RSpecLean
     module LiteralExtractor
       module_function
 
+      # The proof comes first: its literals decide the preconditions, and a method
+      # with many literals must not push them past the attempt limit.
       def expressions(theorem)
-        [theorem.target.body, *theorem.bindings.map(&:value),
+        [*theorem.bindings.map(&:value),
          *theorem.obligations.flat_map { |item| [item.guard, item.claim] },
-         *theorem.conditions].compact
+         *theorem.conditions, theorem.target.body].compact
       end
 
       def visit(expr, &block)
@@ -92,22 +94,19 @@ module RSpecLean
       BOOLEANS = [false, true].freeze
       BASE_ARRAYS = [[].freeze, [0].freeze, [1].freeze, [-1].freeze,
                      [1, 2].freeze, [1, 1].freeze, [-1, 0, 1].freeze, [2, 1].freeze].freeze
-      MAX_EXTRACTED_INTEGERS = 16
-      MAX_EXTRACTED_STRINGS = 12
-      MAX_EXTRACTED_ARRAYS = 4
       MAX_SINGLETON_ARRAYS = 4
 
       def initialize(theorem, &check_time)
         @theorem = theorem
-        @integer_literals = []
-        @string_literals = []
-        @array_literals = []
+        # Keep every literal: Search already bounds the attempts and the time.
+        literals = { integer: {}, string: {}, array: {} }
         LiteralExtractor.expressions(theorem).each do |root|
           LiteralExtractor.visit(root) do |expr|
             check_time&.call
-            record_literal(expr)
+            record_literal(literals, expr)
           end
         end
+        @integer_literals, @string_literals, @array_literals = literals.values.map(&:keys)
       end
 
       def values_for(type)
@@ -132,18 +131,16 @@ module RSpecLean
 
       private
 
-      def record_literal(expr)
-        if expr.is_a?(IR::ArrayLiteral)
-          remember(@array_literals, MAX_EXTRACTED_ARRAYS, LiteralExtractor.constant_array(expr))
-        elsif expr.is_a?(IR::Literal) && expr.type == IR::STRING
-          remember(@string_literals, MAX_EXTRACTED_STRINGS, expr.value)
-        else
-          remember(@integer_literals, MAX_EXTRACTED_INTEGERS, LiteralExtractor.constant_integer(expr))
-        end
-      end
-
-      def remember(values, limit, value)
-        values << value if value && values.size < limit && !values.include?(value)
+      # Hash keys keep the order of first appearance without duplicates.
+      def record_literal(literals, expr)
+        kind, value = if expr.is_a?(IR::ArrayLiteral)
+                        [:array, LiteralExtractor.constant_array(expr)]
+                      elsif expr.is_a?(IR::Literal) && expr.type == IR::STRING
+                        [:string, expr.value]
+                      else
+                        [:integer, LiteralExtractor.constant_integer(expr)]
+                      end
+        literals.fetch(kind)[value] = true if value
       end
 
       def integers

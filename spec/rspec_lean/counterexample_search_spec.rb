@@ -18,6 +18,20 @@ RSpec.describe RSpecLean::Counterexample::Candidates do
     expect(values).to include(0, 1, -1, 2, -2, 99, 100, 101, 499, 500, 501)
   end
 
+  it "tries the literals of a condition even when the method has many literals" do
+    body = (1..40).reduce(a) do |rest, index|
+      ir::Conditional.new(condition: binary(:==, a, ir::Literal.new(value: index * 100)),
+                          consequent: ir::Literal.new(value: 0), alternative: rest)
+    end
+    guard = binary(:==, a, ir::Literal.new(value: 7777))
+    claim = binary(:==, item.claim.left, ir::Literal.new(value: 0))
+    custom = theorem.with(target: target.with(body:), obligations: [item.with(claim:, guard:)])
+    outcome = RSpecLean::Counterexample::Search.new(time_limit: 5).call(custom)
+
+    expect(outcome.candidate.inputs).to include(a: 7777)
+    expect(outcome.candidate.left).to eq(7777)
+  end
+
   it "includes empty string, extracted string literals, and fresh strings not in the code" do
     text = ir::Variable.new(name: :text, type: ir::STRING)
     param = ir::Parameter.new(name: :text, type: ir::STRING)

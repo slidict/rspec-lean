@@ -106,8 +106,8 @@ Before running a universal proof, the runner performs a bounded, pure IR search
 (`RSpecLean::Counterexample::Search` using `RSpecLean::IR::Evaluator`) without
 calling user Ruby methods or instantiating target classes. Candidate values
 cover small integers (`0`, `1`, `-1`, `2`, `-2`, and more) together with
-integer literals from the method and conditions plus their neighbors (`n - 1`,
-`n + 1`), booleans, UTF-8 strings (empty, literals, and fresh strings), and
+integer literals from the conditions and then the method, plus their neighbors
+(`n - 1`, `n + 1`), booleans, UTF-8 strings (empty, literals, and fresh strings), and
 integer arrays (empty, small, duplicate, order-sensitive, and extracted
 literals). Combinations that fail every obligation's guard (`if`) are not
 counted. The search stops after 500 checked combinations, 2,000 attempts,

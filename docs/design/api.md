@@ -288,9 +288,11 @@ The default verifier maps its stages to these statuses:
   the precondition holds, the claim is false, and the displayed comparison
   operands match the concrete computation does verification report
   `counterexample`, showing the argument values, left and right values of the
-  failed condition, and its file and line. If IR evaluation and Lean disagree,
-  verification reports `error` with reason `:counterexample_mismatch` instead of
-  a counterexample. If Lean reaches its recursion or heartbeat limit while
+  failed condition, and its file and line. Both adapters show the same values:
+  for `expect(x).to eq(y)` and `assert_equal(y, x)`, left is `x` and right is
+  `y`. A Boolean claim such as `assert(x)` shows `right=true`. If IR evaluation
+  and Lean disagree, verification reports `error` with reason
+  `:counterexample_mismatch` instead of a counterexample. If Lean reaches its recursion or heartbeat limit while
   checking the instance, verification gives `unproved` with Lean's error.
 - When no counterexample is found and the Lean proof fails, verification gives
   `unproved` with the count of checked combinations (worded so it cannot be
