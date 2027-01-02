@@ -35,13 +35,16 @@ module RSpecLean
     class ExpressionGenerator
       include Values
 
-      OPERATORS = %i[+ - * -@ abs ! < <= > >= == != && || length sum empty? reverse].zip(
-        %w[add sub mul neg abs logicalNot lt le gt ge equal unequal logicalAnd logicalOr
-           arrayLength arraySum arrayEmpty arrayReverse]
-      ).to_h.freeze
+      OPERATORS = %i[+ - * / % min max -@ abs ! zero? positive? negative? even? odd?
+                     < <= > >= == != && || length sum empty? reverse].zip(
+                       %w[add sub mul div mod intMin intMax neg abs logicalNot
+                          isZero isPositive isNegative isEven isOdd
+                          lt le gt ge equal unequal logicalAnd logicalOr
+                          arrayLength arraySum arrayEmpty arrayReverse]
+                     ).to_h.freeze
       # Integer operators that mean something else on Arrays.
       ARRAY_OPERATORS = { :+ => "arrayConcat", :== => "arrayEqual", :!= => "arrayUnequal" }.freeze
-      SENDS = { include?: "arrayInclude", fetch: "arrayFetch" }.freeze
+      SENDS = { include?: "arrayInclude", fetch: "arrayFetch", clamp: "clamp", between?: "between" }.freeze
       ITERATIONS = { map: "arrayMap", select: "arraySelect", reject: "arrayReject", count: "arrayCount",
                      any?: "arrayAny", all?: "arrayAll" }.freeze
 

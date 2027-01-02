@@ -57,6 +57,18 @@ RSpec.describe RSpecLean::Prover::Strategy, "guard witnesses" do
     expect(mixed).not_to be_empty
     expect(mixed.transpose.map(&:uniq)).to all(contain_exactly("0", "1", "-1"))
   end
+
+  it "keeps every small combination when an integer literal in the guard adds candidates" do
+    flag = ir::Parameter.new(name: :flag, type: :boolean)
+    extra = ir::Parameter.new(name: :extra, type: :integer)
+    guard = binary(:<, a, ir::Literal.new(value: 10))
+    small = %w[false true].product(*Array.new(3) { [0, 1, -1] })
+
+    tuples = RSpecLean::Prover::GuardWitnesses.tuples([flag, *params, extra], [guard])
+
+    expect(tuples).to include(*small)
+    expect(tuples.flatten).to include(10)
+  end
 end
 
 RSpec.describe RSpecLean::Prover::Runner do

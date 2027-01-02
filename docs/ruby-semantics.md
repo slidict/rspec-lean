@@ -7,7 +7,10 @@ prover proves: the prover translates the IR itself (see [Lean proofs](prover.md)
 
 | Ruby | Lean evaluation |
 | --- | --- |
-| Integer literals, `+`, `-`, `*`, unary minus | Unbounded `Int` with `add`, `sub`, `mul`, `neg`. |
+| Integer literals, `+`, `-`, `*`, `/`, `%`, `div`, `modulo`, unary minus | Unbounded `Int` with `add`, `sub`, `mul`, `div` (`Int.fdiv`), `mod` (`Int.fmod`), `neg`. The prover checks that divisors are nonzero separately. |
+| `[a, b].min`, `[a, b].max`, `clamp(a, b)`, `between?(a, b)` | `intMin`, `intMax`, `clamp`, `between`. For `clamp`, the prover checks `a ≤ b` separately. |
+| `zero?`, `positive?`, `negative?`, `even?`, `odd?` | `isZero`, `isPositive`, `isNegative`, `isEven`, `isOdd` return `Bool`. |
+| Loaded Integer and plain UTF-8 String constants | Resolved without `autoload` or `const_missing` to `Int` or `List Nat` literals. |
 | `<`, `<=`, `>`, `>=` | `lt`, `le`, `gt`, `ge` decide integer relations and return `Bool`. |
 | UTF-8 strings, String `+`, String interpolation | `List Nat` holds Unicode code points in order. `concat` appends lists without normalization. |
 | `true`, `false`, `nil` | Booleans use `Bool`. A nil-only result is `none : Option Unit`. |
@@ -40,8 +43,8 @@ condition over inputs so an impossible guard cannot pass verification.
 `distance_eq_abs` proves that Calculator's `if a >= b then a - b else b - a end`
 equals `(a - b).abs` for all integers.
 `distance_comm` and `distance_nonneg` prove symmetry and non-negativity
-of `(a - b).abs` for all integers. Division (`/`), remainder (`%`), general
-Ruby truthiness, side effects and exceptions are outside this model.
+of `(a - b).abs` for all integers. General Ruby truthiness, side effects, and
+other exceptions remain outside this model.
 
 With the pinned toolchain installed, run `lake build --wfail` for the proofs and
 examples. Run `bundle exec rspec --tag lean`

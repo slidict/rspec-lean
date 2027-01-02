@@ -5,20 +5,22 @@ require_relative "list_support"
 module RSpecLean
   module Prover
     # Builds a standalone Lean module that confirms one concrete candidate
-    # counterexample: its guard (when present) must evaluate to true, and its
-    # claim must evaluate to false.
+    # counterexample: its guard (when present) must evaluate to true, and either
+    # its claim must evaluate to false or a runtime safety condition must fail.
     module CounterexampleProof
       def counterexample_source(candidate)
         target = @theorem.target
         return unless supported?(target)
 
+        return exception_counterexample_source(candidate, target) if candidate.exception?
+
         item = candidate.obligation
-        prefix = "#{input_bindings(candidate.inputs)}#{bindings}"
+        prefix = "#{input_bindings(candidate.inputs)}#{bindings(candidate.binding_count)}"
         <<~LEAN
           #{Strategy::RECURSION}
           open scoped Classical
           #{ListSupport::QUIET}
-          #{ListSupport::FETCH if fetch?}
+          #{helper_definitions}
           #{subject_definition(target)}
           #{counterexample_guard_proof(item.guard, prefix) if item.guard}
           #{counterexample_claim_proof(candidate, prefix)}
@@ -26,6 +28,35 @@ module RSpecLean
       end
 
       private
+
+      def exception_counterexample_source(candidate, target)
+        target_safety = bounds(target.body, only: candidate.error)
+        safety_def = if target_safety
+                       "noncomputable def subjectSafety #{parameters(target)} : Prop := #{target_safety}"
+                     end
+        safety_goal = bounds(candidate.error_expression, only: candidate.error,
+                             target_ref: target_safety && "subjectSafety")
+        count = candidate.binding_count.nil? ? @theorem.bindings.size : candidate.binding_count
+        prefix = "#{input_bindings(candidate.inputs)}#{bindings(count)}"
+        <<~LEAN
+          #{Strategy::RECURSION}
+          open scoped Classical
+          #{ListSupport::QUIET}
+          #{helper_definitions}
+          #{subject_definition(target)}
+          #{safety_def}
+          #{counterexample_guard_proof(candidate.error_guard, prefix) if candidate.error_guard}
+          #{counterexample_error_proof(safety_goal, prefix, has_target_safety: !target_safety.nil?)}
+        LEAN
+      end
+
+      def counterexample_error_proof(safety_goal, prefix, has_target_safety:)
+        <<~LEAN
+          theorem counterexample_error : #{prefix}¬ (#{safety_goal}) := by
+            #{counterexample_tactics(extra_unfold: has_target_safety ? ['subjectSafety'] : [])}
+          #print axioms counterexample_error
+        LEAN
+      end
 
       def input_bindings(inputs)
         @theorem.parameters.map do |param|
@@ -72,8 +103,8 @@ module RSpecLean
         LEAN
       end
 
-      def counterexample_tactics
-        unfold = fetch? ? "subject, rubyFetch" : "subject"
+      def counterexample_tactics(extra_unfold: [])
+        unfold = (extra_unfold + helper_unfold_names).join(", ")
         alternatives = [
           "decide",
           "(simp [#{unfold}]; done)",

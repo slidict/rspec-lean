@@ -150,6 +150,35 @@ RSpec.describe "Lean Ruby semantics", :lean do
     agrees_with_ruby(cases)
   end
 
+  it "agrees with Ruby on division, modulo, min, max, clamp, between? and integer predicates" do
+    dividends = [-(2**100), -(2**63), -7, -6, -2, -1, 0, 1, 2, 6, 7, (2**63) - 1, 2**100]
+    divisors = [-(2**63), -7, -3, -2, -1, 1, 2, 3, 7, (2**63) - 1]
+    div_cases = dividends.product(divisors).flat_map do |x, y|
+      [
+        ["div (#{x}) (#{y})", x / y],
+        ["mod (#{x}) (#{y})", x % y],
+        ["div (#{x}) (#{y})", x.div(y)],
+        ["mod (#{x}) (#{y})", x.modulo(y)]
+      ]
+    end
+    min_max_cases = [-7, -1, 0, 1, 7].product([-7, -1, 0, 1, 7]).flat_map do |x, y|
+      [["intMin (#{x}) (#{y})", [x, y].min], ["intMax (#{x}) (#{y})", [x, y].max]]
+    end
+    range_cases = [-5, 0, 5, 10, 15].product([-2, 0, 10]).product([-2, 0, 10]).flat_map do |(x, lo), hi|
+      list = [["between (#{x}) (#{lo}) (#{hi})", x.between?(lo, hi)]]
+      list << ["clamp (#{x}) (#{lo}) (#{hi})", x.clamp(lo, hi)] if lo <= hi
+      list
+    end
+    pred_cases = dividends.flat_map do |x|
+      [
+        ["isZero (#{x})", x.zero?], ["isPositive (#{x})", x.positive?],
+        ["isNegative (#{x})", x.negative?], ["isEven (#{x})", x.even?],
+        ["isOdd (#{x})", x.odd?]
+      ]
+    end
+    agrees_with_ruby(div_cases + min_max_cases + range_cases + pred_cases)
+  end
+
   it "agrees with Ruby on array boundary inputs" do
     agrees_with_ruby(ArrayCases.all)
   end

@@ -1,15 +1,20 @@
 # frozen_string_literal: true
 
+require "objspace"
+
 module RSpecLean
   module Analyzer
     # Check dispatch on every verification, including patches loaded from other files.
     # rubocop:disable-next Metrics/ModuleLength
     module CoreMethods
-      INTEGER = %i[+ - * -@ abs bit_length to_s < <= > >= == <=>].freeze
+      INTEGER = %i[+ - * / % div modulo -@ abs bit_length to_s < <= > >= == <=> zero? even? odd?].freeze
+      CALCULATIONS = %i[/ % div modulo zero? even? odd? positive? negative? clamp between? min max]
+                     .to_h { |name| [name, true] }.compare_by_identity.freeze
+      NUMERIC = %i[positive? negative?].freeze
       COMMON = %i[! != == equal?].freeze
-      COMPARABLE = %i[< <= > >= ==].freeze
+      COMPARABLE = %i[< <= > >= == clamp between?].freeze
       ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==
-                 join].freeze
+                 join min max].freeze
       # The checks below iterate with this captured Array#all?, never the current
       # one: a replaced Array#all? that always answers true would pass every check.
       ALL = Array.instance_method(:all?)
@@ -26,6 +31,8 @@ module RSpecLean
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
       # Methods that MRI may define in Ruby as VM delegates to C, and where.
       DELEGATES = { abs: "<internal:numeric>", bit_length: "<internal:numeric>", "-@": "<internal:numeric>",
+                    zero?: "<internal:numeric>", even?: "<internal:numeric>", odd?: "<internal:numeric>",
+                    positive?: "<internal:numeric>", negative?: "<internal:numeric>",
                     valid_encoding?: ("<internal:string>" if RUBY_4_1) }.freeze
 
       module_function
@@ -64,7 +71,8 @@ module RSpecLean
 
       def integer_intact?
         builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! != equal?]) &&
-          builtins?(Comparable, Comparable, COMPARABLE)
+          builtins?(Integer, Numeric, NUMERIC) && builtins?(Numeric, Numeric, NUMERIC) &&
+          builtins?(Integer, Comparable, %i[clamp between?]) && builtins?(Comparable, Comparable, COMPARABLE)
       end
 
       def objects_intact?
@@ -130,13 +138,44 @@ module RSpecLean
       # A Symbol's proc has no source location either, so where MRI defines
       # String#valid_encoding? as a delegate, only the delegate passes.
       def native?(method)
+        return false unless calculation_intact?(method)
+
         location = method.source_location
         return false if RUBY_4_1 && identical?(method.name, :valid_encoding?) && location.nil?
         return true unless location
 
+        delegate_location?(method, location) && delegate?(method)
+      end
+
+      def delegate_location?(method, location)
         expected = DELEGATES[method.name]
         file, = location
-        expected && file == expected && delegate?(method)
+        expected && file == expected
+      end
+
+      # Copying Enumerable#min onto Array, for example, preserves the name,
+      # owner and native source location but changes the implementation.
+      def calculation_intact?(method)
+        return true unless CALCULATIONS[method.name]
+        return false unless proc_free?(method)
+
+        parent = method.super_method
+        return true unless parent
+
+        return false if identical?(IMPLEMENTATION.bind_call(method), IMPLEMENTATION.bind_call(parent))
+
+        true
+      end
+
+      # MRI can report the same location, name and instructions for a
+      # bound Method's proc as for the original built-in. Only the proc
+      # definition retains a Proc in the method entry. Never call it.
+      def proc_free?(method)
+        every?(ObjectSpace.reachable_objects_from(method)) do |entry|
+          next true unless entry.is_a?(ObjectSpace::InternalObjectWrapper)
+
+          every?(ObjectSpace.reachable_objects_from(entry)) { |object| identical?(object.is_a?(Proc), false) }
+        end
       end
 
       # Ruby source cannot compile to these instructions outside MRI's own files,

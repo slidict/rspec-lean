@@ -8,6 +8,9 @@ These files test one Ruby class, [`Calculator`](calculator.rb), in two ways:
 | [`test/calculator_test.rb`](test/calculator_test.rb) | The same 40 inputs and expectations as Minitest assertions. |
 | [`spec/calculator_proof_spec.rb`](spec/calculator_proof_spec.rb) | rspec-lean: 5 methods, 8 properties, proved for all integers. |
 | [`test/calculator_proof_test.rb`](test/calculator_proof_test.rb) | minitest-lean: the same 5 methods and 8 properties. |
+| [`calculations.rb`](calculations.rb) | 10 common application calculations (pagination, bill splitting, discount, clamping, time rounding, retry delay, stock deduction, even alignment, balance labels, and 24-hour wrap-around). |
+| [`spec/calculations_proof_spec.rb`](spec/calculations_proof_spec.rb) | rspec-lean proofs for all 10 calculations using division, modulo, `min`/`max`, `clamp`, `between?`, integer predicates, and constants. |
+| [`test/calculations_proof_test.rb`](test/calculations_proof_test.rb) | minitest-lean proofs for the same 10 calculations. |
 
 ## Running them
 
@@ -18,6 +21,8 @@ bundle exec rspec examples/spec/calculator_spec.rb
 bundle exec ruby -Ilib examples/test/calculator_test.rb
 bundle exec rspec examples/spec/calculator_proof_spec.rb
 bundle exec ruby -Ilib examples/test/calculator_proof_test.rb
+bundle exec rspec examples/spec/calculations_proof_spec.rb
+bundle exec ruby -Ilib examples/test/calculations_proof_test.rb
 ```
 
 The first two are ordinary tests and need only Ruby. The proof files run the

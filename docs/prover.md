@@ -64,14 +64,19 @@ as lists of natural numbers holding code points and optional results as
 `Option`. Comparisons use `decide`. The proof tactics include `simp only
 [subject]`, `split`, `simp_all`, `omega`, `decide` and `grind`.
 
-Guard existence is checked separately. Integer witnesses come from 0, 1
-and −1. Boolean witnesses are false and true. For strings the strategy
+Guard existence is checked separately. Integer witnesses start with 0, 1
+and −1. The strategy adds other integer literals from the guard, then their
+neighbors, up to nine distinct candidates in total. Boolean witnesses are
+false and true. For strings the strategy
 uses the empty string and up to 20 distinct nonempty literals from the
 guard, the proof's local assignments and the target method, in that order.
 It adds at least one short string that equals none of them.
 It tries every combination of these candidates if there are at most 64.
-Otherwise it takes the string literals two at a time. For each pair it tries
-every combination for up to three parameters. For longer signatures it tries
+Otherwise it first tries every combination that uses only 0, 1 and −1 for
+integers, if there are at most 64 of those. Then it groups the remaining
+strings and integers into pairs, keeping the empty string and zero in
+every group. For up to three parameters it tries all combinations within
+each choice of groups. For longer signatures it tries
 three uniform assignments of candidate indexes and up to 24 mixed
 assignments, which cover only some combinations. Each claim still
 quantifies over all declared inputs; for `String` these are
@@ -123,10 +128,14 @@ only to the search. Lean still checks the universal claim if the search finds no
 When the search finds a failing combination, the runner builds a concrete Lean
 module binding the parameters to those exact values and runs Lean to prove that
 the guard holds (when present) and the claim evaluates to `false`. For a
-comparison, Lean also checks each operand against the value to display. Only when
-Lean proves and audits that concrete module does the runner report
-`counterexample` (with the inputs, left and right values, operator, and failed
-obligation location). If Lean reaches its recursion, heartbeat or memory limit
+comparison, Lean also checks each operand against the value to display.
+If evaluation raises on a zero divisor or inverted clamp bounds, Lean checks
+the violated safety condition instead. The search evaluates assignments,
+conditions and assertions in source order so that an earlier exception takes
+precedence. Only when Lean proves and audits the concrete module does the
+runner report `counterexample`, with the inputs, location and either the
+comparison values and operator or the Ruby exception class.
+If Lean reaches its recursion, heartbeat or memory limit
 inside the confirmation proof, for example on a list of several thousand elements, the
 runner reports `not_proved` with Lean's error and no count of checked
 combinations. If Lean fails there for any other reason, the IR

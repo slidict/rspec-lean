@@ -6,8 +6,8 @@ module RSpecLean
     # Only methods that build a new value are accepted: no destructive method,
     # no index and nothing that can return nil.
     module ArrayExpressions
-      # Array methods spelled two ways: both mean the same operation.
-      ALIASES = { size: :length, filter: :select }.freeze
+      # Methods spelled two ways: both mean the same operation.
+      ALIASES = { size: :length, filter: :select, div: :/, modulo: :% }.freeze
 
       def bind_block_parameter(name)
         @scope = @scope.merge(name => IR::INTEGER)
@@ -21,9 +21,20 @@ module RSpecLean
         IR::ArrayLiteral.new(node.elements.map { |element| transform(element) }, location(node))
       end
 
-      def array_send(node, name, receiver, args)
+      def send_operation(node, name, receiver, args)
         reject_node(node) unless IR::SENDS.key?(name) && args.size == IR::SENDS.fetch(name).first.size
         IR::Send.new(name, receiver, args.map { |arg| transform(arg) }, location(node))
+      end
+
+      def pair_extremum?(node, args)
+        args.empty? && IR::MIN_MAX.include?(node.name) &&
+          node.receiver.is_a?(Prism::ArrayNode) && node.receiver.elements.size == 2
+      end
+
+      def pair_extremum(node)
+        reject_node(node.receiver) if node.receiver.elements.any?(Prism::SplatNode)
+        left, right = node.receiver.elements.map { |element| transform(element) }
+        IR::Binary.new(node.name, left, right, location(node))
       end
 
       # `array.map { |x| expression }` and its relatives: one plain block parameter

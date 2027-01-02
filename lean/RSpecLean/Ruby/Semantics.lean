@@ -3,7 +3,18 @@ namespace RSpecLean.Ruby
 abbrev add (a b : Int) := a + b
 abbrev sub (a b : Int) := a - b
 abbrev mul (a b : Int) := a * b
+abbrev div (a b : Int) := Int.fdiv a b
+abbrev mod (a b : Int) := Int.fmod a b
 abbrev neg (a : Int) := -a
+abbrev intMin (a b : Int) : Int := if a ≤ b then a else b
+abbrev intMax (a b : Int) : Int := if a ≥ b then a else b
+def clamp (x lo hi : Int) : Int := if x < lo then lo else if x > hi then hi else x
+abbrev between (x lo hi : Int) : Bool := decide (lo ≤ x ∧ x ≤ hi)
+abbrev isZero (a : Int) : Bool := decide (a = 0)
+abbrev isPositive (a : Int) : Bool := decide (a > 0)
+abbrev isNegative (a : Int) : Bool := decide (a < 0)
+abbrev isEven (a : Int) : Bool := decide (Int.fmod a 2 = 0)
+abbrev isOdd (a : Int) : Bool := decide (Int.fmod a 2 ≠ 0)
 
 abbrev lt (a b : Int) := decide (a < b)
 abbrev le (a b : Int) := decide (a ≤ b)
@@ -48,6 +59,12 @@ theorem distance_comm (a b : Int) : abs (sub a b) = abs (sub b a) := by
 
 theorem distance_nonneg (a b : Int) : ge (abs (sub a b)) 0 = true :=
   decide_eq_true (abs_nonneg _)
+
+theorem div_mod_identity (a b : Int) : b * div a b + mod a b = a :=
+  Int.mul_fdiv_add_fmod a b
+
+theorem mod_bounds_of_pos (a : Int) {b : Int} (h : 0 < b) : 0 ≤ mod a b ∧ mod a b < b :=
+  ⟨Int.fmod_nonneg_of_pos a h, Int.fmod_lt_of_pos a h⟩
 
 /-! Arrays of Integers: Ruby `Array` operations on their supported domains.
 Iterations take the block as a function and never mutate the receiver. -/
