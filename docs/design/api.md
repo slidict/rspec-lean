@@ -355,6 +355,11 @@ about negative inputs.
   time. Verify again after changing a constant or its contents. Only `Integer` and plain,
   valid UTF-8 `String` values (direct instances of `String` without singleton
   methods) are accepted; all other constants are `unsupported`.
+  Loaded values are not redacted. The counterexample search also tries them
+  as inputs, so a failure can print a constant's value in the arguments, the
+  left and right values or Lean's error, and CI logs then contain it. Do not
+  verify code or proofs that read a constant holding a secret, such as
+  `KEY = ENV.fetch("API_KEY")`. Pass the value as a parameter instead.
 
 ### Strings, booleans and optional results
 
