@@ -35,8 +35,21 @@ module RSpecLean
         strings = strings(sources)
         integers = integers(sources.first)
         options = parameters.map { |param| options(param.type, strings, integers) }
-        return options.first.product(*options.drop(1)) if options.map(&:size).inject(:*) <= MAX_COMBINATIONS
+        return combinations(options) if few?(options)
 
+        # Integer literals in the guard must not displace the combinations that
+        # the small integers alone would still cover exhaustively.
+        small = parameters.map { |param| options(param.type, strings) }
+        (few?(small) ? combinations(small) : []) | grouped_tuples(parameters, strings, integers)
+      end
+
+      def self.few?(options) = options.map(&:size).inject(:*) <= MAX_COMBINATIONS
+      private_class_method :few?
+
+      def self.combinations(options) = options.first.product(*options.drop(1))
+      private_class_method :combinations
+
+      def self.grouped_tuples(parameters, strings, integers)
         string_pairs = strings.drop(1).each_slice(2).to_a
         int_pairs = integers.drop(1).each_slice(2).to_a
         string_pairs.product(int_pairs).flat_map do |spair, ipair|
@@ -45,6 +58,7 @@ module RSpecLean
           assignments(parameters.size).map { |tuple| values(tuple, parameters, str_choices, int_choices) }
         end.uniq
       end
+      private_class_method :grouped_tuples
 
       # Include literals from the guard (and their neighbors) when they lie outside
       # the default [-1, 0, 1] set, so guards like `x.between?(10, 20)` have witnesses.

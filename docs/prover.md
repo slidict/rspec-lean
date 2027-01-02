@@ -72,9 +72,11 @@ uses the empty string and up to 20 distinct nonempty literals from the
 guard, the proof's local assignments and the target method, in that order.
 It adds at least one short string that equals none of them.
 It tries every combination of these candidates if there are at most 64.
-Otherwise it groups the remaining strings and integers into pairs, keeping
-the empty string and zero in every group. For up to three parameters it
-tries all combinations within each choice of groups. For longer signatures it tries
+Otherwise it first tries every combination that uses only 0, 1 and −1 for
+integers, if there are at most 64 of those. Then it groups the remaining
+strings and integers into pairs, keeping the empty string and zero in
+every group. For up to three parameters it tries all combinations within
+each choice of groups. For longer signatures it tries
 three uniform assignments of candidate indexes and up to 24 mixed
 assignments, which cover only some combinations. Each claim still
 quantifies over all declared inputs; for `String` these are
