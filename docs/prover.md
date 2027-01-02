@@ -126,8 +126,8 @@ the guard holds (when present) and the claim evaluates to `false`. For a
 comparison, Lean also checks each operand against the value to display. Only when
 Lean proves and audits that concrete module does the runner report
 `counterexample` (with the inputs, left and right values, operator, and failed
-obligation location). If Lean reaches its recursion or heartbeat limit inside
-the confirmation proof, for example on a list of several thousand elements, the
+obligation location). If Lean reaches its recursion, heartbeat or memory limit
+inside the confirmation proof, for example on a list of several thousand elements, the
 runner reports `not_proved` with Lean's error and no count of checked
 combinations. If Lean fails there for any other reason, the IR
 evaluator and Lean disagreed; the runner reports `disagreement` (mapped by

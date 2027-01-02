@@ -292,8 +292,8 @@ The default verifier maps its stages to these statuses:
   for `expect(x).to eq(y)` and `assert_equal(y, x)`, left is `x` and right is
   `y`. A Boolean claim such as `assert(x)` shows `right=true`. If IR evaluation
   and Lean disagree, verification reports `error` with reason
-  `:counterexample_mismatch` instead of a counterexample. If Lean reaches its recursion or heartbeat limit while
-  checking the instance, verification gives `unproved` with Lean's error.
+  `:counterexample_mismatch` instead of a counterexample. If Lean reaches its
+  recursion, heartbeat or memory limit while checking the instance, verification gives `unproved` with Lean's error.
 - When no counterexample is found and the Lean proof fails, verification gives
   `unproved` with the count of checked combinations (worded so it cannot be
   read as proved) and Lean's error.

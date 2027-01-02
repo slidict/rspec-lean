@@ -25,7 +25,12 @@ module RSpecLean
       REPORT = /^'(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])\r?$/
       LOCATED_ERROR = /^Proof\.lean:(\d+):(\d+): error\b/
       # Lean gave up on a proof, which says nothing about whether the goal is true.
-      LIMIT = /maximum recursion depth has been reached|\(deterministic\) timeout|deep recursion was detected/
+      # The elaborator, the runtime and the kernel word their limits differently.
+      LIMIT = Regexp.union(
+        "maximum recursion depth has been reached", "(deterministic) timeout", "deep recursion was detected",
+        "(kernel) deep recursion detected", "(kernel) deterministic timeout",
+        "(kernel) excessive memory consumption detected"
+      )
       # Bytes kept from each output stream. More than this means Lean misbehaved.
       OUTPUT_LIMIT = 1024**2
 

@@ -112,7 +112,10 @@ RSpec.describe RSpecLean::Prover::Runner, "counterexample confirmation and disag
     ((line, column),), = RSpecLean::Prover::Strategy.proof_spans(strategy.counterexample_source(candidate))
 
     ["maximum recursion depth has been reached",
-     "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"].each do |error|
+     "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached",
+     "(kernel) deep recursion detected, use `set_option maxRecDepth <num>` to increase the limit",
+     "(kernel) deterministic timeout",
+     "(kernel) excessive memory consumption detected"].each do |error|
       Dir.mktmpdir do |dir|
         lean = fake_lean(dir, <<~SH)
           if [ "$2" = "Warmup.lean" ]; then exit 0; fi
