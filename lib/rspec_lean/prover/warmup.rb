@@ -12,6 +12,7 @@ module RSpecLean
     # per-proof timeout.
     module Warmup
       SOURCE = "theorem rspecLeanWarmup : True := trivial\n"
+      INTERRUPTED = :interrupted
       @mutex = Mutex.new
       @entries = {}
 
@@ -65,12 +66,16 @@ module RSpecLean
         end
       end
 
+      # An exception or a killed thread says nothing about Lean itself, so the
+      # runs waiting for an interrupted startup start Lean again.
       def share_startup(entry_key, timeout)
-        startup = failure = nil
+        failure = INTERRUPTED
+        startup = nil
         @mutex.synchronize do
-          return @entries[entry_key].wait(@mutex, timeout) if @entries.key?(entry_key)
-
-          failure = Result.new(:crashed, nil, "", "Lean startup interrupted")
+          while (running = @entries[entry_key])
+            shared = running.wait(@mutex, timeout)
+            return shared unless shared.equal?(INTERRUPTED)
+          end
           @entries[entry_key] = startup = Startup.new
         end
         failure = yield

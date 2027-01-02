@@ -359,4 +359,30 @@ RSpec.describe RSpecLean::Prover::Warmup, "concurrent deadlines" do
       starter.join
     end
   end
+
+  it "starts Lean again for a waiter when the shared startup is interrupted" do
+    Dir.mktmpdir do |dir|
+      lean = File.join(dir, "lean")
+      File.write(lean, "")
+      entered = Queue.new
+      starter = Thread.new do
+        described_class.ensure(dir, lean, 5) do
+          entered << true
+          sleep
+        end
+      end
+      entered.pop
+      restarted = false
+      waiter = Thread.new do
+        described_class.ensure(dir, lean, 5) do
+          restarted = true
+          Process.spawn("true")
+        end
+      end
+      Thread.pass until waiter.stop?
+      starter.kill.join
+      expect(waiter.value).to be_nil
+      expect(restarted).to be(true)
+    end
+  end
 end
