@@ -88,6 +88,7 @@ module RSpecLean
 
         def initialize(theorem, &check_time)
           @theorem = theorem
+          @steps = indexed_steps(theorem.steps)
           @check_time = check_time
         end
 
@@ -105,81 +106,64 @@ module RSpecLean
         end
 
         def check_assignment(inputs)
-          env, failure = evaluate_checked_bindings(inputs)
-          return [:failed, failure] if failure
+          env = inputs.dup
+          matched = false
+          @steps.each do |step, count, index|
+            result = check_step(step, inputs, env, count, index)
+            return [:failed, result] if result.is_a?(Candidate)
 
-          # Conditions can raise even on a path with no assertions.
-          failure = evaluate_checked_conditions(inputs, env)
-          return [:failed, failure] if failure
-
-          evaluate_obligations(inputs, env)
+            matched = true if step.is_a?(IR::Obligation) && result
+          end
+          [matched ? :checked : :skipped, nil]
         rescue RangeError
           [:skipped, nil]
         end
 
         private
 
-        def evaluate_checked_bindings(inputs)
-          env = inputs.dup
-          @theorem.bindings.each_with_index do |binding, idx|
-            if binding.guard
-              holds = catch_runtime_error(inputs, binding.guard, nil, binding.location, idx) do
-                evaluate(binding.guard, env, @theorem.target)
-              end
-              return [nil, holds] if holds.is_a?(Candidate)
-              next unless holds
-            end
-
-            value = catch_runtime_error(inputs, binding.value, binding.guard, binding.location, idx) do
-              evaluate(binding.value, env, @theorem.target)
-            end
-            return [nil, value] if value.is_a?(Candidate)
-
-            env[binding.name] = value
+        def indexed_steps(steps)
+          count = index = 0
+          steps.map do |step|
+            entry = [step, count, index]
+            count += 1 if step.is_a?(IR::Binding)
+            index += 1 if step.is_a?(IR::Obligation)
+            entry
           end
-          [env, nil]
         end
 
-        def evaluate_checked_conditions(inputs, env)
-          count = @theorem.bindings.size
-          @theorem.conditions.each do |condition|
-            loc = condition.location || @theorem.location
-            result = catch_runtime_error(inputs, condition, nil, loc, count) do
-              evaluate(condition, env, @theorem.target)
-            end
-            return result if result.is_a?(Candidate)
+        def check_step(step, inputs, env, count, index)
+          return check_condition(step, inputs, env, count) if step.is_a?(IR::Expression)
+
+          if step.guard
+            holds = check_condition(step.guard, inputs, env, count)
+            return holds unless holds.equal?(true)
           end
-          nil
+          return check_obligation(step, inputs, env, count, index) if step.is_a?(IR::Obligation)
+
+          check_binding(step, inputs, env, count)
         end
 
-        def evaluate_obligations(inputs, env)
-          matched = false
-          count = @theorem.bindings.size
-          @theorem.obligations.each_with_index do |obligation, index|
-            if obligation.guard
-              holds = catch_runtime_error(inputs, obligation.guard, nil, obligation.location, count,
-                                          obligation_index: index, obligation:) do
-                evaluate(obligation.guard, env, @theorem.target)
-              end
-              return [:failed, holds] if holds.is_a?(Candidate)
-              next unless holds
-            end
+        def check_binding(binding, inputs, env, count)
+          catch_runtime_error(inputs, binding.value, binding.guard, binding.location, count) do
+            env[binding.name] = evaluate(binding.value, env, @theorem.target)
+          end
+        end
 
-            matched = true
-            outcome = catch_runtime_error(inputs, obligation.claim, obligation.guard, obligation.location, count,
-                                          obligation_index: index, obligation:) do
-              evaluate_claim(obligation.claim, env, @theorem.target)
-            end
-            return [:failed, outcome] if outcome.is_a?(Candidate)
+        def check_condition(expr, inputs, env, count)
+          catch_runtime_error(inputs, expr, nil, expr.location || @theorem.location, count) do
+            evaluate(expr, env, @theorem.target)
+          end
+        end
 
-            holds, left, right, operator = outcome
-            next if holds
+        def check_obligation(obligation, inputs, env, count, index)
+          catch_runtime_error(inputs, obligation.claim, obligation.guard, obligation.location, count,
+                              obligation_index: index, obligation:) do
+            holds, left, right, operator = evaluate_claim(obligation.claim, env, @theorem.target)
+            next true if holds
 
             check_reported_size(left, right)
-            candidate = Candidate.new(inputs:, obligation_index: index, obligation:, left:, right:, operator:)
-            return [:failed, candidate]
+            Candidate.new(inputs:, obligation_index: index, obligation:, left:, right:, operator:, binding_count: count)
           end
-          [matched ? :checked : :skipped, nil]
         end
 
         def catch_runtime_error(inputs, expr, guard, loc, binding_count, obligation_index: nil, obligation: nil)

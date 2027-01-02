@@ -77,7 +77,7 @@ module RSpecLean
       end
 
       def expressions
-        [@theorem.target.body, *@theorem.bindings.map(&:value),
+        [@theorem.target.body, *@theorem.bindings.flat_map { |binding| [binding.guard, binding.value] },
          *@theorem.obligations.flat_map { |item| [item.claim, item.guard] }, *@theorem.conditions].compact
       end
 

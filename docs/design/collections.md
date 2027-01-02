@@ -69,7 +69,8 @@ against Ruby by `spec/ruby_semantics_spec.rb`), a proof text in
   read variables of the enclosing method, but it cannot assign to them.
 - Operations whose Ruby result can be `nil` are left out (`xs[i]`, `first`,
   `last`, `min`, `max`, `find`). `fetch` with a default covers indexing
-  without introducing `nil`.
+  without introducing `nil`. Two-element Array literals of Integers support `[a, b].min`
+  and `[a, b].max` because the array is always nonempty.
 - Ruby raises `RangeError` before lookup when a `fetch` index does not fit a
   signed C `long`. The prover requires a separate proof of the bounds at each
   use, including calls inside guards and blocks. Every `if` and `elsif`
@@ -77,8 +78,8 @@ against Ruby by `spec/ruby_semantics_spec.rb`), a proof text in
   branch asserts nothing. For example, on an empty
   array the default is guaranteed for `-100 <= i && i <= 100`. The same claim
   for every Integer is invalid. The prover checks every element of an
-  iteration and every proof binding, so it may reject safe code that relies
-  on early termination or conditional assignments.
+  iteration, so it may reject safe code that relies on early termination.
+  It checks conditional assignments under the guards that lead to them.
 - Other operations that raise for some arguments are left out (`first(-1)`,
   `take(-1)`), because the model is total.
 - The verifier checks that `Array` methods used here, and Integer's, still have

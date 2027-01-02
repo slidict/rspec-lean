@@ -217,15 +217,15 @@ module RSpecLean
         @path = spec.location.first
         @scope = target.parameters.to_h { |param| [param.name, param.type] }
         @used = @scope.dup
-        @bindings = []
-        @obligations = []
-        @conditions = []
+        @steps = { binding: [], claim: [], condition: [] }
+        @order = []
       end
 
       def transform(body)
         statements(body, nil)
         located(body) do
-          IR::Theorem.new(@target, @target.parameters, @bindings, @obligations, location(body), @conditions)
+          IR::Theorem.new(@target, @target.parameters, @steps[:binding], @steps[:claim],
+                          location(body), @steps[:condition], @order)
         end
       end
 
@@ -242,31 +242,37 @@ module RSpecLean
             case node
             when Prism::IfNode then branch(node, guard)
             when Prism::LocalVariableWriteNode then bind(node.name, expression(node.value), location(node), guard)
-            else @obligations << IR::Obligation.new(claim(node), guard, location(node))
+            else record(:claim, IR::Obligation.new(claim(node), guard, location(node)))
             end
           end
         end
       end
 
+      def record(kind, step)
+        @order << kind
+        @steps.fetch(kind) << step
+        step
+      end
+
       def bind(name, value, loc, guard = nil)
         key = name
-        index = @bindings.size
+        index = @steps[:binding].size
         while @used.key?(key)
           key = :"binding_#{index}"
           index += 1
         end
         @used[key] = true
-        @bindings << IR::Binding.new(key, value, loc, guard)
+        record(:binding, IR::Binding.new(key, value, loc, guard))
         @scope[name] = IR::Variable.new(key, value.type, loc)
       end
 
       def branch(node, guard)
         condition = expression(node.predicate)
         negative = IR::Unary.new(:!, condition, location(node))
-        @conditions << combine(guard, condition)
+        positive_guard = record(:condition, combine(guard, condition))
         outer = @scope
         @scope = outer.dup
-        statements(node.statements, combine(guard, condition))
+        statements(node.statements, positive_guard)
         positive = @scope
         @scope = outer.dup
         alternative(node, combine(guard, negative))
@@ -354,7 +360,7 @@ module RSpecLean
         parser = ImplementationParser.new(document.text, path)
         parser.check_environment
         node = parser.parse(line, spec.method_name, kind: spec.kind)
-        constants = parser.constant_resolver(node)
+        constants = parser.constant_resolver(node, spec)
         Transformer::FunctionTransformer.new(path).transform(node, spec, constants:)
       end
     end

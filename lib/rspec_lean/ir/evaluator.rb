@@ -77,8 +77,7 @@ module RSpecLean
       # Returns [holds, left_value, right_value, operator].
       def evaluate_claim(claim, env, target = nil)
         if claim.is_a?(Binary) && COMPARISONS.include?(claim.operator)
-          left = evaluate(claim.left, env, target)
-          right = evaluate(claim.right, env, target)
+          left, right = evaluate_arguments([claim.left, claim.right], env, target)
           [apply_binary(claim.operator, left, right), left, right, claim.operator]
         else
           holds = evaluate(claim, env, target)
@@ -108,10 +107,28 @@ module RSpecLean
         evaluate(expr.body, env.merge(expr.name => value), target)
       end
 
+      # Keyword arguments are stored in parameter order and assert_equal
+      # stores the actual value first. Evaluate in Ruby source order so the
+      # first exception wins, then restore the canonical order for comparison.
+      def evaluate_arguments(arguments, env, target)
+        return arguments.map { |arg| evaluate(arg, env, target) } unless arguments.all?(&:location)
+
+        values = Array.new(arguments.size)
+        source_order(arguments).each { |index| values[index] = evaluate(arguments[index], env, target) }
+        values
+      end
+
+      def source_order(arguments)
+        arguments.each_index.sort_by do |index|
+          loc = arguments[index].location
+          [loc.line, loc.column]
+        end
+      end
+
       def evaluate_call(expr, env, target)
         raise ArgumentError, "missing target function for call #{expr.name}" unless target
 
-        args = expr.arguments.map { |arg| evaluate(arg, env, target) }
+        args = evaluate_arguments(expr.arguments, env, target)
         call_env = target.parameters.zip(args).to_h { |param, value| [param.name, value] }
         evaluate(target.body, call_env, nil)
       end

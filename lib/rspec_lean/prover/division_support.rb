@@ -7,9 +7,6 @@ module RSpecLean
     # Lean definitions and division-property extraction for /, %, div, modulo,
     # clamp, between?, and even?/odd?.
     module DivisionSupport
-      MAX_DIV_PAIRS = 24
-      MAX_SUBST_NODES = 64
-
       CLAMP = <<~LEAN.chomp
         def rubyClamp (x lo hi : Int) : Int :=
           if x < lo then lo else if x > hi then hi else x
@@ -83,132 +80,81 @@ module RSpecLean
         names
       end
 
-      # Collect `have := rubyDivSpec a b` facts for every division/modulo/even?/odd?
-      # reachable from the given expressions (including inside subject calls and lets).
+      # Facts precede the goal's let bindings. Keep the lexical scope of
+      # each division in the proof term itself instead of expanding locals
+      # (which can grow exponentially) or dropping facts after a size limit.
       def div_facts_for(*roots)
         return [] unless division?
 
-        pairs = []
-        subst = binding_substitutions(pairs)
-        roots.compact.each { |root| collect_div_pairs(root, subst, [], pairs) }
-        pairs.uniq.map { |dividend, divisor| "have := rubyDivSpec #{dividend} #{divisor}" }
-      end
-
-      def binding_substitutions(pairs)
-        subst = {}
-        @theorem.bindings.each do |binding|
-          collect_div_pairs(binding.guard, subst, [], pairs) if binding.guard
-          collect_div_pairs(binding.value, subst, [], pairs)
-          inlined = substitute_ir(binding.value, subst)
-          subst[binding.name] = inlined if ir_size(inlined) <= MAX_SUBST_NODES
+        facts = roots.compact.flat_map { |root| division_facts(root) }
+        @theorem.bindings.reverse_each do |binding|
+          facts = binding_facts(binding, facts)
         end
-        subst
+        facts.uniq.map { |fact| "have := #{fact}" }
       end
 
-      def collect_div_pairs(expr, subst, bound_locals, pairs)
-        return if pairs.size >= MAX_DIV_PAIRS
+      def binding_facts(binding, facts)
+        guard = binding.guard ? division_facts(binding.guard) : []
+        guard + division_facts(binding.value) + bind_facts(facts, binding)
+      end
 
+      def division_facts(expr)
         case expr
-        when IR::Binary then collect_binary_div(expr, subst, bound_locals, pairs)
-        when IR::Unary then collect_unary_div(expr, subst, bound_locals, pairs)
-        when IR::Let then collect_let_div(expr, subst, bound_locals, pairs)
-        when IR::Call then collect_call_div(expr, subst, bound_locals, pairs)
-        when IR::Iteration then collect_iteration_div(expr, subst, bound_locals, pairs)
-        else expr.each_child { |child| collect_div_pairs(child, subst, bound_locals, pairs) }
-        end
-      end
-
-      def collect_binary_div(expr, subst, bound_locals, pairs)
-        if %i[/ %].include?(expr.operator)
-          record_div_pair(expr.left, expr.right, subst, bound_locals, pairs)
-        end
-        collect_div_pairs(expr.left, subst, bound_locals, pairs)
-        collect_div_pairs(expr.right, subst, bound_locals, pairs)
-      end
-
-      def collect_unary_div(expr, subst, bound_locals, pairs)
-        if %i[even? odd?].include?(expr.operator)
-          record_div_pair(expr.argument, IR::Literal.new(2), subst, bound_locals, pairs)
-        end
-        collect_div_pairs(expr.argument, subst, bound_locals, pairs)
-      end
-
-      def collect_let_div(expr, subst, bound_locals, pairs)
-        collect_div_pairs(expr.value, subst, bound_locals, pairs)
-        inlined = substitute_ir(expr.value, subst)
-        if ir_size(inlined) <= MAX_SUBST_NODES && !uses_any?(inlined, bound_locals)
-          collect_div_pairs(expr.body, subst.merge(expr.name => inlined), bound_locals, pairs)
-        else
-          collect_div_pairs(expr.body, subst.except(expr.name), bound_locals | [expr.name], pairs)
-        end
-      end
-
-      def collect_call_div(expr, subst, bound_locals, pairs)
-        expr.arguments.each { |arg| collect_div_pairs(arg, subst, bound_locals, pairs) }
-        args = expr.arguments.map { |arg| substitute_ir(arg, subst) }
-        call_subst = @theorem.target.parameters.zip(args).to_h { |param, value| [param.name, value] }
-        collect_div_pairs(@theorem.target.body, call_subst, bound_locals, pairs)
-      end
-
-      def collect_iteration_div(expr, subst, bound_locals, pairs)
-        collect_div_pairs(expr.receiver, subst, bound_locals, pairs)
-        collect_div_pairs(expr.body, subst.except(expr.parameter), bound_locals | [expr.parameter], pairs)
-      end
-
-      def record_div_pair(dividend, divisor, subst, bound_locals, pairs)
-        return if pairs.size >= MAX_DIV_PAIRS
-
-        left = substitute_ir(dividend, subst)
-        right = substitute_ir(divisor, subst)
-        return if uses_any?(left, bound_locals) || uses_any?(right, bound_locals)
-
-        pairs << [emit(left), emit(right)]
-      end
-
-      def substitute_ir(expr, subst)
-        return expr if subst.empty?
-
-        case expr
-        when IR::Variable then subst.fetch(expr.name, expr)
-        when IR::Literal then expr
-        when IR::Lift then expr.with(argument: substitute_ir(expr.argument, subst))
-        when IR::Unary then expr.with(argument: substitute_ir(expr.argument, subst))
-        when IR::Binary then expr.with(left: substitute_ir(expr.left, subst), right: substitute_ir(expr.right, subst))
-        else substitute_compound_ir(expr, subst)
-        end
-      end
-
-      def substitute_compound_ir(expr, subst)
-        case expr
-        when IR::Conditional
-          expr.with(condition: substitute_ir(expr.condition, subst),
-                    consequent: substitute_ir(expr.consequent, subst),
-                    alternative: substitute_ir(expr.alternative, subst))
         when IR::Let
-          expr.with(value: substitute_ir(expr.value, subst),
-                    body: substitute_ir(expr.body, subst.except(expr.name)))
-        when IR::Call then expr.with(arguments: expr.arguments.map { |arg| substitute_ir(arg, subst) })
-        when IR::ArrayLiteral then expr.with(elements: expr.elements.map { |el| substitute_ir(el, subst) })
-        when IR::Send
-          expr.with(receiver: substitute_ir(expr.receiver, subst),
-                    arguments: expr.arguments.map { |arg| substitute_ir(arg, subst) })
+          division_facts(expr.value) + bind_facts(division_facts(expr.body), expr)
         when IR::Iteration
-          expr.with(receiver: substitute_ir(expr.receiver, subst),
-                    body: substitute_ir(expr.body, subst.except(expr.parameter)))
-        else expr
+          division_facts(expr.receiver) + iteration_facts(expr)
+        when IR::Call
+          child_facts(expr) + call_facts(expr)
+        else
+          child_facts(expr) + operation_facts(expr)
         end
       end
 
-      def uses_any?(expr, names)
-        return false if names.empty?
-
-        contains?(expr) { |node| node.is_a?(IR::Variable) && names.include?(node.name) }
+      def child_facts(expr)
+        facts = []
+        expr.each_child { |child| facts.concat(division_facts(child)) }
+        facts
       end
 
-      def ir_size(expr)
-        count = 1
-        expr.each_child { |child| count += ir_size(child) }
-        count
+      def operation_facts(expr)
+        if expr.is_a?(IR::Binary) && %i[/ %].include?(expr.operator)
+          ["rubyDivSpec #{emit(expr.left)} #{emit(expr.right)}"]
+        elsif expr.is_a?(IR::Unary) && %i[even? odd?].include?(expr.operator)
+          ["rubyDivSpec #{emit(expr.argument)} (2 : Int)"]
+        else
+          []
+        end
+      end
+
+      def bind_facts(facts, binding)
+        local = name(binding.name)
+        reference = /\b#{local}\b/
+        facts.map do |fact|
+          next fact unless reference.match?(fact)
+
+          "(let #{local} := #{emit(binding.value)}; #{fact})"
+        end
+      end
+
+      def iteration_facts(expr)
+        local = name(expr.parameter)
+        division_facts(expr.body).map do |fact|
+          fact.match?(/\b#{local}\b/) ? "(fun (#{local} : Int) => #{fact})" : fact
+        end
+      end
+
+      # Apply the parameters simultaneously so reordered arguments and
+      # parameters shadowed by locals keep their original meanings.
+      def call_facts(expr)
+        target = @theorem.target
+        facts = division_facts(target.body)
+        return facts if facts.empty?
+
+        args = expr.arguments.map { |arg| emit(arg) }
+        return facts if args == target.parameters.map { |param| name(param.name) }
+
+        facts.map { |fact| "((fun #{parameters(target)} => #{fact}) #{args.join(' ')})" }
       end
     end
   end

@@ -350,7 +350,9 @@ about negative inputs.
 - **Integer and String constants**: Constant references (`LIMIT`, `Mod::LIMIT`,
   `::LIMIT`) in both the method under test and the proof block resolve only
   already-loaded constants in the enclosing lexical and ancestor scopes,
-  never triggering `autoload` or `const_missing`. Only `Integer` and plain,
+  never triggering `autoload` or `const_missing`. Qualified paths respect
+  Ruby's constant visibility rules. The proof uses the values at verification
+  time. Verify again after changing a constant or its contents. Only `Integer` and plain,
   valid UTF-8 `String` values (direct instances of `String` without singleton
   methods) are accepted; all other constants are `unsupported`.
 

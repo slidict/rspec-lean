@@ -15,7 +15,7 @@ module RSpecLean
         return exception_counterexample_source(candidate, target) if candidate.exception?
 
         item = candidate.obligation
-        prefix = "#{input_bindings(candidate.inputs)}#{bindings}"
+        prefix = "#{input_bindings(candidate.inputs)}#{bindings(candidate.binding_count)}"
         <<~LEAN
           #{Strategy::RECURSION}
           open scoped Classical

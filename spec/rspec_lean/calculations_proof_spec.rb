@@ -252,6 +252,21 @@ RSpec.describe RSpecLean::Verifier, "10 common calculations and safety proofs", 
       expect(inverted.message).to include("ArgumentError")
     end
 
+    it "confirms a different exception in the proof from the one checked in the target" do
+      result = verify(SafetyAndDivisorSamples, :raw_clamp, { val: Integer, low: Integer, high: Integer },
+                      "expect(subject.raw_clamp(val, 0, 10)).to eq(low / high)")
+      expect(result.status).to eq(:counterexample), result.inspect
+      expect(result.message).to include("ZeroDivisionError")
+      expect(result.counterexample[:high]).to eq(0)
+    end
+
+    it "proves a quotient identity after repeated local updates" do
+      body = ["x = dividend", *(["x = x + x"] * 6),
+              "expect(subject.raw_div(x, divisor) * divisor + x % divisor).to eq(x) if divisor.positive?"]
+      result = verify(SafetyAndDivisorSamples, :raw_div, { dividend: Integer, divisor: Integer }, body.join("\n"))
+      expect(result.status).to eq(:proved), result.inspect
+    end
+
     it "proves clamp when min <= max is guaranteed by branch or guard" do
       three = { val: Integer, low: Integer, high: Integer }
       guarded = verify(SafetyAndDivisorSamples, :raw_clamp, three,

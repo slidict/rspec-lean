@@ -47,7 +47,7 @@ module RSpecLean
 
         actual = resolve_path(constant_name(receiver))
         expected = rspec? ? resolve_path("::#{@target.delete_prefix('::')}") : resolve_path(constant_name(@target))
-        valid_type = allow_module ? actual.is_a?(Module) : actual.is_a?(Class)
+        valid_type = Kernel.instance_method(:is_a?).bind_call(actual, allow_module ? Module : Class)
         valid_type && BasicObject.instance_method(:equal?).bind_call(actual, expected)
       end
 

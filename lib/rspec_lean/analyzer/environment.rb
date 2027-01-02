@@ -13,11 +13,12 @@ module RSpecLean
       end
     end
 
+    # Anchor constant lookup to the owner of the loaded method.
     class ImplementationParser < Parser::RubyParser
       include Environment
 
-      def constant_resolver(node)
-        ConstantResolver.for_node(@root, node, allow_singleton: true)
+      def constant_resolver(node, spec)
+        ConstantResolver.for_node(@root, node, owner: spec.target, allow_singleton: spec.singleton?)
       end
     end
   end

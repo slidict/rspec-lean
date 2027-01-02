@@ -106,7 +106,7 @@ module RSpecLean
         elsif expr.is_a?(IR::Send) && expr.name == :clamp && (only.nil? || only == :clamp_bounds)
           "(#{emit(expr.arguments.first)} ≤ #{emit(expr.arguments.last)})"
         elsif expr.is_a?(IR::Call)
-          ref = target_ref || (@target_bounds && "subjectBounds")
+          ref = only ? target_ref : (@target_bounds && "subjectBounds")
           "(#{ref} #{expr.arguments.map { |arg| emit(arg) }.join(' ')})" if ref
         end
       end

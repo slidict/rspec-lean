@@ -25,7 +25,7 @@ module RSpecLean
       end
     end
 
-    # Match stateless instance and singleton syntax without resolving constants.
+    # Match stateless instance and singleton syntax.
     module Receivers
       private
 
@@ -53,8 +53,8 @@ module RSpecLean
           @spec.syntax == :rspec && node.receiver.nil? && node.name == :described_class &&
             !node.arguments && plain_call?(node)
         else
-          # DeclarationParser already resolved and checked this constant.
-          node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+          # A value constant can also receive a primitive with the target's name.
+          @constants&.target?(node, @spec.target)
         end
       end
     end
