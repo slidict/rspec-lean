@@ -17,17 +17,20 @@ module RSpecLean
       end
     end
 
-    # The type each unary operator returns. The array operators take an Array.
+    # The type each unary operator returns.
     UNARY = {
       :-@ => INTEGER, abs: INTEGER, :! => BOOLEAN,
+      zero?: BOOLEAN, positive?: BOOLEAN, negative?: BOOLEAN, even?: BOOLEAN, odd?: BOOLEAN,
       length: INTEGER, sum: INTEGER, empty?: BOOLEAN, reverse: INTEGER_ARRAY
     }.freeze
+    INTEGER_PREDICATES = %i[zero? positive? negative? even? odd?].freeze
     ARRAY_UNARY = %i[length sum empty? reverse].freeze
-    ARITHMETIC = %i[+ - *].freeze
+    ARITHMETIC = %i[+ - * / %].freeze
+    MIN_MAX = %i[min max].freeze
     COMPARISONS = %i[== != < <= > >=].freeze
     LOGICAL = %i[&& ||].freeze
 
-    BINARY = (ARITHMETIC + COMPARISONS + LOGICAL).freeze
+    BINARY = (ARITHMETIC + MIN_MAX + COMPARISONS + LOGICAL).freeze
 
     Unary = Data.define(:operator, :argument, :location) do
       include Expression
@@ -36,7 +39,14 @@ module RSpecLean
 
       def validate
         check(UNARY.key?(operator), "unsupported unary operator")
-        operand(argument, ARRAY_UNARY.include?(operator) ? INTEGER_ARRAY : type)
+        expected = if ARRAY_UNARY.include?(operator)
+                     INTEGER_ARRAY
+                   elsif INTEGER_PREDICATES.include?(operator)
+                     INTEGER
+                   else
+                     type
+                   end
+        operand(argument, expected)
       end
     end
 
@@ -49,7 +59,7 @@ module RSpecLean
       end
 
       # `+` keeps its operand type: Integers add, and Strings and Integer arrays concatenate.
-      def type = ARITHMETIC.include?(operator) ? left.type : BOOLEAN
+      def type = (ARITHMETIC + MIN_MAX).include?(operator) ? left.type : BOOLEAN
 
       def validate
         check(BINARY.include?(operator), "unsupported binary operator")

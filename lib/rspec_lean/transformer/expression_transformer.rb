@@ -212,11 +212,12 @@ module RSpecLean
 
       BINARY = (IR::ARITHMETIC + IR::COMPARISONS).freeze
 
-      def initialize(path, scope, target: nil, spec: nil)
+      def initialize(path, scope, target: nil, spec: nil, constants: nil)
         @path = path
         @scope = scope
         @target = target
         @spec = spec
+        @constants = constants
         @block_depth = 0
       end
 
@@ -267,8 +268,16 @@ module RSpecLean
         when Prism::NilNode then IR::Literal.new(nil, location(node))
         when Prism::TrueNode, Prism::FalseNode then IR::Literal.new(node.is_a?(Prism::TrueNode), location(node))
         when Prism::IntegerNode then IR::Literal.new(node.value, location(node))
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then constant_literal(node)
         else reject_node(node)
         end
+      end
+
+      def constant_literal(node)
+        reject_node(node) unless @constants
+        value = @constants.resolve_value(node)
+        reject_node(node) if value.nil?
+        IR::Literal.new(value, location(node))
       end
 
       # A local of an enclosing block is one scope further out for each level.
@@ -307,12 +316,14 @@ module RSpecLean
       end
 
       def primitive(node, args)
+        return pair_extremum(node) if pair_extremum?(node, args)
+
         op = ALIASES.fetch(node.name, node.name)
         left = transform(node.receiver)
         return IR::Unary.new(op, left, location(node)) if args.empty? && IR::UNARY.key?(op)
         return IR::Binary.new(op, left, transform(args.first), location(node)) if args.one? && BINARY.include?(op)
 
-        array_send(node, op, left, args)
+        send_operation(node, op, left, args)
       end
     end
   end

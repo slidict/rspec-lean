@@ -4,12 +4,17 @@ require_relative "function"
 
 module RSpecLean
   module IR
-    Binding = Data.define(:name, :value, :location) do
+    Binding = Data.define(:name, :value, :location, :guard) do
       include Node
+
+      def initialize(guard: nil, **fields)
+        super(**fields, guard:)
+      end
 
       def validate
         check_name(name)
         check(value.is_a?(Expression), "expected a binding value")
+        check(guard.nil? || (guard.is_a?(Expression) && guard.type == BOOLEAN), "expected a boolean guard")
       end
     end
 
@@ -55,6 +60,7 @@ module RSpecLean
         scope = parameter_scope
         bindings.each do |binding|
           check(!scope.key?(binding.name), "duplicate binding #{binding.name}")
+          binding.guard&.check_scope(scope, target)
           binding.value.check_scope(scope, target)
           scope[binding.name] = binding.value.type
         end

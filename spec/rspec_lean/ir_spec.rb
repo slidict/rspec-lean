@@ -100,7 +100,7 @@ module RSpecLean
     end
 
     it "rejects invalid operators, operand types, guards and empty proofs" do
-      %i[/ %].each { |operator| expect { binary(operator, a, b) }.to raise_error(SpecificationError) }
+      %i[** <<].each { |operator| expect { binary(operator, a, b) }.to raise_error(SpecificationError) }
       expect { binary(:+, a, nonnegative) }.to raise_error(SpecificationError)
       expect { claim(nonnegative, a) }.to raise_error(SpecificationError)
       expect { theorem(max) }.to raise_error(SpecificationError)

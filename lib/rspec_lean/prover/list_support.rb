@@ -58,9 +58,13 @@ module RSpecLean
       def send_call(expr)
         receiver = emit(expr.receiver)
         arguments = expr.arguments.map { |argument| emit(argument) }
-        return "(decide (#{arguments.first} ∈ #{receiver}))" if expr.name == :include?
-
-        "(rubyFetch #{receiver} #{arguments.join(' ')})"
+        case expr.name
+        when :include? then "(decide (#{arguments.first} ∈ #{receiver}))"
+        when :fetch then "(rubyFetch #{receiver} #{arguments.join(' ')})"
+        when :clamp then "(rubyClamp #{receiver} #{arguments.join(' ')})"
+        when :between? then "(rubyBetween #{receiver} #{arguments.join(' ')})"
+        else raise ArgumentError, "unsupported send #{expr.name.inspect}"
+        end
       end
 
       def iteration(expr)
@@ -100,13 +104,16 @@ module RSpecLean
       # Array goals need unfolding the definitions and, for iterations, induction on
       # one Array parameter. Every alternative closes the goal or fails, so a false
       # claim is never accepted and a missing proof is an error inside the proof.
-      def list_tactics
-        unfold = fetch? ? "subject, rubyFetch" : "subject"
+      def list_tactics(item = nil)
+        unfold = helper_unfold_names.join(", ")
+        facts = item ? div_facts_for(item.guard, item.claim) : []
+        prefix = facts.empty? ? "" : "#{facts.join('; ')}; "
         alternatives = ["omega", "(simp [#{unfold}]; done)", "(simp [#{unfold}] <;> omega; done)"]
+        alternatives << "(simp [#{unfold}] <;> (first | omega | grind); done)" unless facts.empty?
         list_parameters.each { |param| alternatives.concat(induction(name(param.name), unfold)) }
         # Comparisons are Bool values in `decide`. Turn them back into Props first, so
         # an induction hypothesis states the arithmetic fact that omega can use.
-        "(try simp only [decide_eq_true_eq] at *) <;> first\n    | #{alternatives.join("\n    | ")}"
+        "#{prefix}(try simp only [decide_eq_true_eq] at *) <;> first\n    | #{alternatives.join("\n    | ")}"
       end
 
       def induction(variable, unfold)

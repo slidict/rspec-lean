@@ -5,12 +5,25 @@ require_relative "candidates"
 
 module RSpecLean
   module Counterexample
-    # A concrete input assignment for which IR evaluation found an obligation's
-    # guard true (or absent) and its claim false. Must still be confirmed by
-    # Lean before being reported as a counterexample.
-    Candidate = Data.define(:inputs, :obligation_index, :obligation, :left, :right, :operator) do
+    # A concrete input assignment for which IR evaluation found either an
+    # obligation's guard true (or absent) and its claim false, or a runtime
+    # error (ZeroDivisionError or invalid clamp bounds ArgumentError). Must
+    # still be confirmed by Lean before being reported as a counterexample.
+    Candidate = Data.define(:inputs, :obligation_index, :obligation, :left, :right, :operator,
+                            :error, :error_expression, :error_guard, :error_location, :binding_count) do
+      def initialize(error: nil, error_expression: nil, error_guard: nil, error_location: nil,
+                     binding_count: nil, **fields)
+        super
+      end
+
+      def exception? = !error.nil?
+
+      def guard
+        exception? ? error_guard : obligation&.guard
+      end
+
       def location
-        loc = obligation.location
+        loc = error_location || obligation&.location
         loc ? [loc.file, loc.line].freeze : nil
       end
     end
@@ -92,9 +105,13 @@ module RSpecLean
         end
 
         def check_assignment(inputs)
-          env = evaluate_bindings(@theorem, inputs)
+          env, failure = evaluate_checked_bindings(inputs)
+          return [:failed, failure] if failure
+
           # Conditions can raise even on a path with no assertions.
-          @theorem.conditions.each { |condition| evaluate(condition, env, @theorem.target) }
+          failure = evaluate_checked_conditions(inputs, env)
+          return [:failed, failure] if failure
+
           evaluate_obligations(inputs, env)
         rescue RangeError
           [:skipped, nil]
@@ -102,13 +119,60 @@ module RSpecLean
 
         private
 
+        def evaluate_checked_bindings(inputs)
+          env = inputs.dup
+          @theorem.bindings.each_with_index do |binding, idx|
+            if binding.guard
+              holds = catch_runtime_error(inputs, binding.guard, nil, binding.location, idx) do
+                evaluate(binding.guard, env, @theorem.target)
+              end
+              return [nil, holds] if holds.is_a?(Candidate)
+              next unless holds
+            end
+
+            value = catch_runtime_error(inputs, binding.value, binding.guard, binding.location, idx) do
+              evaluate(binding.value, env, @theorem.target)
+            end
+            return [nil, value] if value.is_a?(Candidate)
+
+            env[binding.name] = value
+          end
+          [env, nil]
+        end
+
+        def evaluate_checked_conditions(inputs, env)
+          count = @theorem.bindings.size
+          @theorem.conditions.each do |condition|
+            loc = condition.location || @theorem.location
+            result = catch_runtime_error(inputs, condition, nil, loc, count) do
+              evaluate(condition, env, @theorem.target)
+            end
+            return result if result.is_a?(Candidate)
+          end
+          nil
+        end
+
         def evaluate_obligations(inputs, env)
           matched = false
+          count = @theorem.bindings.size
           @theorem.obligations.each_with_index do |obligation, index|
-            next if obligation.guard && !evaluate(obligation.guard, env, @theorem.target)
+            if obligation.guard
+              holds = catch_runtime_error(inputs, obligation.guard, nil, obligation.location, count,
+                                          obligation_index: index, obligation:) do
+                evaluate(obligation.guard, env, @theorem.target)
+              end
+              return [:failed, holds] if holds.is_a?(Candidate)
+              next unless holds
+            end
 
             matched = true
-            holds, left, right, operator = evaluate_claim(obligation.claim, env, @theorem.target)
+            outcome = catch_runtime_error(inputs, obligation.claim, obligation.guard, obligation.location, count,
+                                          obligation_index: index, obligation:) do
+              evaluate_claim(obligation.claim, env, @theorem.target)
+            end
+            return [:failed, outcome] if outcome.is_a?(Candidate)
+
+            holds, left, right, operator = outcome
             next if holds
 
             check_reported_size(left, right)
@@ -116,6 +180,14 @@ module RSpecLean
             return [:failed, candidate]
           end
           [matched ? :checked : :skipped, nil]
+        end
+
+        def catch_runtime_error(inputs, expr, guard, loc, binding_count, obligation_index: nil, obligation: nil)
+          yield
+        rescue ZeroDivisionError, IR::ClampBoundsError => e
+          error = e.is_a?(ZeroDivisionError) ? :zero_division : :clamp_bounds
+          Candidate.new(inputs:, obligation_index:, obligation:, left: nil, right: nil, operator: nil,
+                        error:, error_expression: expr, error_guard: guard, error_location: loc, binding_count:)
         end
 
         # The Lean source and the failure message write out every element, even

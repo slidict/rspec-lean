@@ -4,18 +4,30 @@ require_relative "theorem"
 
 module RSpecLean
   module IR
-    # Pure evaluation of Array-of-Integer IR nodes.
+    # Raised when Integer#clamp(min, max) is evaluated with min > max.
+    class ClampBoundsError < ArgumentError; end
+
+    # Pure evaluation of Send and Iteration IR nodes.
     module ArrayEvaluator
       BLOCK_OPS = ITERATIONS.keys.to_h { |op| [op, op.to_proc] }.freeze
 
       def evaluate_send(expr, env, target)
         receiver = evaluate(expr.receiver, env, target)
         args = expr.arguments.map { |arg| evaluate(arg, env, target) }
-        return receiver.include?(args.first) if expr.name == :include?
+        case expr.name
+        when :include? then receiver.include?(args.first)
         # Use the checked core operation, including the host's signed long conversion.
-        return receiver.fetch(*args) if expr.name == :fetch
+        when :fetch then receiver.fetch(*args)
+        when :clamp then evaluate_clamp(receiver, *args)
+        when :between? then receiver.between?(*args)
+        else raise ArgumentError, "unsupported send #{expr.name.inspect}"
+        end
+      end
 
-        raise ArgumentError, "unsupported array send #{expr.name.inspect}"
+      def evaluate_clamp(receiver, low, high)
+        raise ClampBoundsError, "min argument must be less than or equal to max argument" if low > high
+
+        receiver.clamp(low, high)
       end
 
       def evaluate_iteration(expr, env, target)
@@ -36,7 +48,10 @@ module RSpecLean
       module_function
 
       UNARY_OPS = UNARY.keys.to_h { |op| [op, op.to_proc] }.freeze
-      BINARY_OPS = (ARITHMETIC + COMPARISONS).to_h { |op| [op, op.to_proc] }.freeze
+      BINARY_OPS = (ARITHMETIC + COMPARISONS).to_h { |op| [op, op.to_proc] }.merge(
+        min: ->(left, right) { [left, right].min },
+        max: ->(left, right) { [left, right].max }
+      ).freeze
 
       def evaluate(expr, env, target = nil)
         case expr
@@ -52,6 +67,8 @@ module RSpecLean
       def evaluate_bindings(theorem, inputs)
         env = inputs.dup
         theorem.bindings.each do |binding|
+          next if binding.guard && !evaluate(binding.guard, env, theorem.target)
+
           env[binding.name] = evaluate(binding.value, env, theorem.target)
         end
         env

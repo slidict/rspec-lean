@@ -5,6 +5,15 @@ open RSpecLean.Ruby
 #guard abs (-18446744073709551616) == 18446744073709551616
 #guard abs 0 == 0
 #guard abs 7 == 7
+#guard div 7 2 == 3 && mod 7 2 == 1
+#guard div 7 (-2) == -4 && mod 7 (-2) == -1
+#guard div (-7) 2 == -4 && mod (-7) 2 == 1
+#guard div (-7) (-2) == 3 && mod (-7) (-2) == -1
+#guard intMin 3 (-2) == -2 && intMax 3 (-2) == 3
+#guard clamp 5 1 10 == 5 && clamp (-1) 1 10 == 1 && clamp 20 1 10 == 10
+#guard between 5 1 10 == true && between 5 10 1 == false
+#guard isZero 0 && !isZero 1 && isPositive 1 && !isPositive 0 && isNegative (-1) && !isNegative 0
+#guard isEven (-2) && isEven 0 && isOdd (-1) && isOdd 3
 #guard binding (add 3 4) (fun x => choose (gt x 0) (fun _ => mul x x) (fun _ => neg x)) == 49
 
 example (q : Unit → Bool) : logicalAnd false q = false := rfl

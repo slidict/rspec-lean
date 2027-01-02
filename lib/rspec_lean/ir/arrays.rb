@@ -4,11 +4,16 @@ require_relative "expressions"
 
 module RSpecLean
   module IR
-    # Array methods with arguments: name => [argument types, result type].
-    SENDS = {
+    # Methods with positional arguments: name => [argument types, result type].
+    ARRAY_SENDS = {
       include?: [[INTEGER].freeze, BOOLEAN],
       fetch: [[INTEGER, INTEGER].freeze, INTEGER]
     }.transform_values(&:freeze).freeze
+    INTEGER_SENDS = {
+      clamp: [[INTEGER, INTEGER].freeze, INTEGER],
+      between?: [[INTEGER, INTEGER].freeze, BOOLEAN]
+    }.transform_values(&:freeze).freeze
+    SENDS = ARRAY_SENDS.merge(INTEGER_SENDS).freeze
     # Array methods taking a block over one Integer element: name => [block result type, result type].
     ITERATIONS = {
       map: [INTEGER, INTEGER_ARRAY],
@@ -31,15 +36,15 @@ module RSpecLean
       end
     end
 
-    # A method of an Array with positional arguments, such as include? or fetch.
+    # A method call with positional arguments, such as include?, fetch, clamp or between?.
     Send = Data.define(:name, :receiver, :arguments, :location) do
       include Expression
 
       def type = SENDS.fetch(name).last
 
       def validate
-        check(SENDS.key?(name), "unsupported array method")
-        operand(receiver, INTEGER_ARRAY)
+        check(SENDS.key?(name), "unsupported method")
+        operand(receiver, INTEGER_SENDS.key?(name) ? INTEGER : INTEGER_ARRAY)
         check_list(arguments, Expression)
         check_arguments(SENDS.fetch(name).first)
       end

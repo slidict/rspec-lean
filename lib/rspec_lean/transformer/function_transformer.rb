@@ -10,12 +10,12 @@ module RSpecLean
         @path = path
       end
 
-      def transform(node, spec)
+      def transform(node, spec, constants: nil)
         located(node) do
           reject_node(node) unless valid_definition?(node, spec)
           params = parameters(node, spec)
           scope = params.to_h { |param| [param.name, param.type] }
-          body = ExpressionTransformer.new(@path, scope).sequence(node.body, node)
+          body = ExpressionTransformer.new(@path, scope, constants:).sequence(node.body, node)
           IR::Function.new(node.name, params, body, location(node), spec.kind)
         end
       end

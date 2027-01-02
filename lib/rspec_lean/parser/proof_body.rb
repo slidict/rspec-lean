@@ -128,6 +128,7 @@ module RSpecLean
         case node
         when Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::StringNode then nil
         when Prism::InterpolatedStringNode then interpolation(node)
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then constant(node)
         else unsupported(node)
         end
       end
@@ -158,9 +159,14 @@ module RSpecLean
         case shape(node)
         in [Prism::Node => receiver, ^@method_name, *args] if target_receiver?(receiver)
           validate_call_arguments(node, args)
-        in [Prism::Node => left, :+ | :- | :* | :>= | :> | :< | :<= | :== | :!=, right]
+        in [Prism::Node => left, :+ | :- | :* | :/ | :% | :div | :modulo | :>= | :> | :< | :<= | :== | :!=, right]
           compare(left, right)
-        in [Prism::Node => value, :abs | :-@ | :!] then expression(value)
+        in [Prism::Node => value, :abs | :-@ | :! | :zero? | :positive? | :negative? | :even? | :odd?]
+          expression(value)
+        in [Prism::Node => value, :clamp | :between?, low, high]
+          [value, low, high].each { |part| expression(part) }
+        in [Prism::ArrayNode => pair, :min | :max] if pair.elements.size == 2
+          array_expression(pair)
         else array_operation(node)
         end
       end

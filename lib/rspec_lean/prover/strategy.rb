@@ -2,6 +2,7 @@
 
 require_relative "../generator/expression_generator"
 require_relative "list_support"
+require_relative "division_support"
 require_relative "counterexample_proof"
 require_relative "fetch_bounds"
 require_relative "proof_spans"
@@ -13,9 +14,10 @@ module RSpecLean
     # parameter positions so that later parameters also get mixed values.
     module GuardWitnesses
       VALUES = [0, 1, -1].freeze
-      # Most combinations tried exhaustively, and most String candidates considered.
+      # Most combinations tried exhaustively, and most String/Integer candidates considered.
       MAX_COMBINATIONS = 64
       MAX_STRINGS = 21
+      MAX_INTEGERS = 9
       # An Array parameter takes the array that stands for each of the three values:
       # empty, one element, and three elements with a zero and a repeated sign.
       ARRAYS = { 0 => "([] : List Int)", 1 => "([1] : List Int)", -1 => "([-1, 0, 1] : List Int)" }.freeze
@@ -31,12 +33,25 @@ module RSpecLean
       # String literals may decide the guard, the guard itself first.
       def self.tuples(parameters, sources)
         strings = strings(sources)
-        options = parameters.map { |param| options(param.type, strings) }
+        integers = integers(sources.first)
+        options = parameters.map { |param| options(param.type, strings, integers) }
         return options.first.product(*options.drop(1)) if options.map(&:size).inject(:*) <= MAX_COMBINATIONS
 
-        strings.drop(1).each_slice(2).flat_map do |pair|
-          assignments(parameters.size).map { |tuple| values(tuple, parameters, [strings.first, *pair]) }
+        string_pairs = strings.drop(1).each_slice(2).to_a
+        int_pairs = integers.drop(1).each_slice(2).to_a
+        string_pairs.product(int_pairs).flat_map do |spair, ipair|
+          str_choices = [strings.first, *spair]
+          int_choices = [integers.first, *ipair]
+          assignments(parameters.size).map { |tuple| values(tuple, parameters, str_choices, int_choices) }
         end.uniq
+      end
+
+      # Include literals from the guard (and their neighbors) when they lie outside
+      # the default [-1, 0, 1] set, so guards like `x.between?(10, 20)` have witnesses.
+      def self.integers(guard)
+        raw = integer_literals(guard).reject { |num| VALUES.include?(num) }.uniq
+        neighbors = raw.flat_map { |num| [num - 1, num + 1] }
+        (VALUES + raw + neighbors).uniq.take(MAX_INTEGERS)
       end
 
       # The empty string, the literals and at least one string that is none of
@@ -47,15 +62,28 @@ module RSpecLean
         (found + fresh).map { |text| Generator::Values.codepoints(text) }
       end
 
-      def self.options(type, strings)
+      def self.options(type, strings, integers = VALUES)
         case type
         when IR::BOOLEAN then %w[false true]
         when IR::STRING then strings
         when IR::INTEGER_ARRAY then ARRAYS.values
-        else VALUES
+        else integers
         end
       end
       private_class_method :options
+
+      def self.integer_literals(expr)
+        return [expr.value] if expr.is_a?(IR::Literal) && expr.type == IR::INTEGER
+        if expr.is_a?(IR::Unary) && expr.operator == :-@ && expr.argument.is_a?(IR::Literal) &&
+           expr.argument.type == IR::INTEGER
+          return [-expr.argument.value]
+        end
+        return expr.flat_map { |item| integer_literals(item) } if expr.is_a?(Array)
+        return [] unless expr.is_a?(IR::Expression)
+
+        expr.to_h.values.flat_map { |child| integer_literals(child) }
+      end
+      private_class_method :integer_literals
 
       def self.string_literals(expr)
         return [expr.value] if expr.is_a?(IR::Literal) && expr.type == IR::STRING
@@ -66,13 +94,13 @@ module RSpecLean
       end
       private_class_method :string_literals
 
-      def self.values(tuple, parameters, strings)
+      def self.values(tuple, parameters, strings, integers = VALUES)
         tuple.zip(parameters).map do |number, param|
           case param.type
           when IR::BOOLEAN then number.zero? ? "false" : "true"
           when IR::STRING then strings[number]
           when IR::INTEGER_ARRAY then ARRAYS.fetch(number)
-          else number
+          else integers[number]
           end
         end
       end
@@ -103,6 +131,10 @@ module RSpecLean
       end
 
       def binary(expr)
+        return "(Int.fdiv #{emit(expr.left)} #{emit(expr.right)})" if expr.operator == :/
+        return "(Int.fmod #{emit(expr.left)} #{emit(expr.right)})" if expr.operator == :%
+        return "(#{expr.operator} #{emit(expr.left)} #{emit(expr.right)})" if IR::MIN_MAX.include?(expr.operator)
+
         concat = expr.operator == :+ && [IR::STRING, IR::INTEGER_ARRAY].include?(expr.type)
         op = concat ? "++" : Strategy::OPS.fetch(expr.operator)
         term = "(#{emit(expr.left)} #{op} #{emit(expr.right)})"
@@ -119,9 +151,18 @@ module RSpecLean
         end
       end
 
+      INTEGER_PREDICATE_TERMS = {
+        zero?: ->(arg) { "(decide (#{arg} = 0))" },
+        positive?: ->(arg) { "(decide (#{arg} > 0))" },
+        negative?: ->(arg) { "(decide (#{arg} < 0))" },
+        even?: ->(arg) { "(decide (Int.fmod #{arg} 2 = 0))" },
+        odd?: ->(arg) { "(decide (Int.fmod #{arg} 2 ≠ 0))" }
+      }.freeze
+
       def unary(expr)
         arg = emit(expr.argument)
         return "((Int.natAbs #{arg}) : Int)" if expr.operator == :abs
+        return INTEGER_PREDICATE_TERMS.fetch(expr.operator).call(arg) if IR::INTEGER_PREDICATES.include?(expr.operator)
         return list_unary(expr.operator, arg) if IR::ARRAY_UNARY.include?(expr.operator)
 
         "(#{expr.operator == :! ? '!' : '-'} #{arg})"
@@ -137,6 +178,7 @@ module RSpecLean
       include Generator::Values
       include Terms
       include ListSupport
+      include DivisionSupport
       include FetchBounds
       include CounterexampleProof
       extend ProofSpans
@@ -163,9 +205,9 @@ module RSpecLean
           #{RECURSION}
           open scoped Classical
           #{QUIET if lists?}
-          #{FETCH if fetch?}
+          #{helper_definitions}
           #{definition}
-          #{fetch_checks if fetch?}
+          #{fetch_checks if safety_checks?}
           #{proofs}
         LEAN
       end
@@ -191,8 +233,9 @@ module RSpecLean
         node.parameters.map { |p| "(#{name(p.name)} : #{TYPES.fetch(p.type)})" }.join(" ")
       end
 
-      def bindings
-        @theorem.bindings.map { |b| "let #{name(b.name)} := #{emit(b.value)}; " }.join
+      def bindings(limit = nil)
+        items = limit ? @theorem.bindings.take(limit) : @theorem.bindings
+        items.map { |b| "let #{name(b.name)} := #{emit(b.value)}; " }.join
       end
 
       def proof(item, index)
@@ -203,25 +246,45 @@ module RSpecLean
         <<~LEAN
           #{witness}
           theorem claim#{index} #{parameters(@theorem)} : #{statement} := by
-            #{tactics(statement)}
+            #{tactics(statement, item)}
           #print axioms claim#{index}
         LEAN
       end
 
-      def tactics(statement)
-        return list_tactics if lists?
+      def tactics(statement, item = nil)
+        return list_tactics(item) if lists?
 
+        facts = item ? div_facts_for(item.guard, item.claim) : []
+        prefix = facts.empty? ? "" : "#{facts.join('; ')}; "
+        steps = tactic_steps(statement, has_facts: !facts.empty?)
+        "#{prefix}#{steps.join(' <;> ')}"
+      end
+
+      def tactic_steps(statement, has_facts:)
         steps = []
-        steps << "(try simp only [subject])" if statement.include?("subject")
+        steps << "(try dsimp only at *)" if has_facts
+        unfold = tactic_unfold_names(statement)
+        steps << "(try simp only [#{unfold}]#{' at *' if has_facts})" unless unfold.empty?
         # A guard often decides most branches. Simplify first: the time `split`
         # needs doubles with every branch that is left.
         steps << "(try simp_all)"
-        steps << "(repeat' split)" if statement.include?("if ") || emit(@theorem.target.body).include?("if ")
+        if statement.include?("if ") || emit(@theorem.target.body).include?("if ") || clamp?
+          steps << "(repeat' split)"
+        end
         steps << "(try simp_all)"
+        steps << "(try intros)" if has_facts
         # `first` reports only its last failure. Repeat `decide` so that Lean's
         # refutation of a false closed comparison is not hidden by `grind`.
         steps << "(first | omega | decide | grind | decide)"
-        steps.join(" <;> ")
+        steps
+      end
+
+      def tactic_unfold_names(statement)
+        names = []
+        names << "subject" if statement.include?("subject")
+        names << "rubyClamp" if clamp?
+        names << "rubyBetween" if between?
+        names.join(", ")
       end
 
       # A concrete witness suffices. Failure to find one leaves the goal open.

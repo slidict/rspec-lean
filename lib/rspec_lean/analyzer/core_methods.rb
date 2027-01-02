@@ -5,11 +5,12 @@ module RSpecLean
     # Check dispatch on every verification, including patches loaded from other files.
     # rubocop:disable-next Metrics/ModuleLength
     module CoreMethods
-      INTEGER = %i[+ - * -@ abs bit_length to_s < <= > >= == <=>].freeze
+      INTEGER = %i[+ - * / % div modulo -@ abs bit_length to_s < <= > >= == <=> zero? even? odd?].freeze
+      NUMERIC = %i[positive? negative?].freeze
       COMMON = %i[! != == equal?].freeze
-      COMPARABLE = %i[< <= > >= ==].freeze
+      COMPARABLE = %i[< <= > >= == clamp between?].freeze
       ARRAY = %i[length size sum empty? reverse + include? fetch map select filter reject count any? all? ==
-                 join].freeze
+                 join min max].freeze
       # The checks below iterate with this captured Array#all?, never the current
       # one: a replaced Array#all? that always answers true would pass every check.
       ALL = Array.instance_method(:all?)
@@ -26,6 +27,8 @@ module RSpecLean
       IMPLEMENTATION = UnboundMethod.instance_method(:hash)
       # Methods that MRI may define in Ruby as VM delegates to C, and where.
       DELEGATES = { abs: "<internal:numeric>", bit_length: "<internal:numeric>", "-@": "<internal:numeric>",
+                    zero?: "<internal:numeric>", even?: "<internal:numeric>", odd?: "<internal:numeric>",
+                    positive?: "<internal:numeric>", negative?: "<internal:numeric>",
                     valid_encoding?: ("<internal:string>" if RUBY_4_1) }.freeze
 
       module_function
@@ -64,7 +67,8 @@ module RSpecLean
 
       def integer_intact?
         builtins?(Integer, Integer, INTEGER) && builtins?(Integer, BasicObject, %i[! != equal?]) &&
-          builtins?(Comparable, Comparable, COMPARABLE)
+          builtins?(Integer, Numeric, NUMERIC) && builtins?(Numeric, Numeric, NUMERIC) &&
+          builtins?(Integer, Comparable, %i[clamp between?]) && builtins?(Comparable, Comparable, COMPARABLE)
       end
 
       def objects_intact?

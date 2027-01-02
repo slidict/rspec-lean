@@ -104,8 +104,17 @@ module RSpecLean
         detail = outcome.respond_to?(:detail) ? outcome.detail : nil
         return Result.counterexample(outcome.counterexample, message: lean_errors(output)) unless detail
 
-        message = "left=#{detail.left.inspect}, right=#{detail.right.inspect} (#{detail.operator})"
+        message = counterexample_message(detail)
         Result.counterexample(outcome.counterexample, message:, location: detail.location)
+      end
+
+      def counterexample_message(detail)
+        return "ZeroDivisionError (division by zero)" if detail.respond_to?(:error) && detail.error == :zero_division
+        if detail.respond_to?(:error) && detail.error == :clamp_bounds
+          return "ArgumentError (invalid clamp bounds: min > max)"
+        end
+
+        "left=#{detail.left.inspect}, right=#{detail.right.inspect} (#{detail.operator})"
       end
 
       def confirmed_counterexample?(outcome, output)
@@ -113,8 +122,10 @@ module RSpecLean
         # Older provers refuted only closed propositions, with no candidate.
         return outcome.counterexample == {} && output.match?(REFUTED) unless detail
 
-        expected = ["counterexample_claim"]
-        expected << "counterexample_guard" if detail.obligation.guard
+        exception = detail.respond_to?(:exception?) && detail.exception?
+        expected = [exception ? "counterexample_error" : "counterexample_claim"]
+        guard = detail.respond_to?(:guard) ? detail.guard : detail.obligation&.guard
+        expected << "counterexample_guard" if guard
         classifier = Prover::OutcomeClassifier
         classifier.audit(output.scan(classifier::REPORT), expected) == :proved
       end

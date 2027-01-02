@@ -25,6 +25,10 @@ module RSpecLean
                                   keyword_parameters: keywords)
       end
 
+      def constant_resolver
+        ConstantResolver.new(lexical_scopes)
+      end
+
       private
 
       def validate_body(block, name, target, parameters, **)
@@ -206,9 +210,10 @@ module RSpecLean
       include Transformer::Located
       include Claims
 
-      def initialize(spec, target)
+      def initialize(spec, target, constants: nil)
         @spec = spec
         @target = target
+        @constants = constants
         @path = spec.location.first
         @scope = target.parameters.to_h { |param| [param.name, param.type] }
         @used = @scope.dup
@@ -227,7 +232,8 @@ module RSpecLean
       private
 
       def expression(node)
-        Transformer::ExpressionTransformer.new(@path, @scope, target: @target, spec: @spec).transform(node)
+        Transformer::ExpressionTransformer.new(@path, @scope, target: @target, spec: @spec,
+                                                              constants: @constants).transform(node)
       end
 
       def statements(body, guard)
@@ -235,14 +241,14 @@ module RSpecLean
           located(node) do
             case node
             when Prism::IfNode then branch(node, guard)
-            when Prism::LocalVariableWriteNode then bind(node.name, expression(node.value), location(node))
+            when Prism::LocalVariableWriteNode then bind(node.name, expression(node.value), location(node), guard)
             else @obligations << IR::Obligation.new(claim(node), guard, location(node))
             end
           end
         end
       end
 
-      def bind(name, value, loc)
+      def bind(name, value, loc, guard = nil)
         key = name
         index = @bindings.size
         while @used.key?(key)
@@ -250,7 +256,7 @@ module RSpecLean
           index += 1
         end
         @used[key] = true
-        @bindings << IR::Binding.new(key, value, loc)
+        @bindings << IR::Binding.new(key, value, loc, guard)
         @scope[name] = IR::Variable.new(key, value.type, loc)
       end
 
@@ -264,10 +270,10 @@ module RSpecLean
         positive = @scope
         @scope = outer.dup
         alternative(node, combine(guard, negative))
-        merge_paths(positive, condition, location(node))
+        merge_paths(positive, condition, location(node), guard)
       end
 
-      def merge_paths(positive, condition, loc)
+      def merge_paths(positive, condition, loc, guard = nil)
         @scope.select! { |name, _| positive.key?(name) }
         @scope.each do |name, negative|
           value = positive.fetch(name)
@@ -275,7 +281,7 @@ module RSpecLean
 
           yes = reference(name, value, loc)
           no = reference(name, negative, loc)
-          bind(name, IR::Conditional.new(condition, yes, no, loc), loc)
+          bind(name, IR::Conditional.new(condition, yes, no, loc), loc, guard)
         end
       end
 
@@ -302,8 +308,8 @@ module RSpecLean
         path, line = spec.location
         check_environment(spec)
         target = function(spec)
-        proof = declaration(spec, path, target)
-        theorem = ProofTransformer.new(spec, target).transform(proof.body)
+        proof, constants = declaration(spec, path, target)
+        theorem = ProofTransformer.new(spec, target, constants:).transform(proof.body)
         TypeChecker.new.check(theorem, spec)
       rescue SpecificationError => e
         raise if e.message.match?(/:\d+:/)
@@ -315,7 +321,8 @@ module RSpecLean
 
       def declaration(spec, path, target)
         document = Source::SourceReader.read(path)
-        DeclarationParser.new(document.text, path).proof(spec, target)
+        parser = DeclarationParser.new(document.text, path)
+        [parser.proof(spec, target), parser.constant_resolver]
       end
 
       def check_environment(spec)
@@ -347,7 +354,8 @@ module RSpecLean
         parser = ImplementationParser.new(document.text, path)
         parser.check_environment
         node = parser.parse(line, spec.method_name, kind: spec.kind)
-        Transformer::FunctionTransformer.new(path).transform(node, spec)
+        constants = parser.constant_resolver(node)
+        Transformer::FunctionTransformer.new(path).transform(node, spec, constants:)
       end
     end
   end

@@ -290,7 +290,11 @@ The default verifier maps its stages to these statuses:
   `counterexample`, showing the argument values, left and right values of the
   failed condition, and its file and line. Both adapters show the same values:
   for `expect(x).to eq(y)` and `assert_equal(y, x)`, left is `x` and right is
-  `y`. A Boolean claim such as `assert(x)` shows `right=true`. If IR evaluation
+  `y`. A Boolean claim such as `assert(x)` shows `right=true`. Similarly, if a
+  reachable division has a zero divisor (`ZeroDivisionError`) or `clamp(a, b)`
+  has `a > b` (`ArgumentError`), Lean confirms the guard (when present) and the
+  violated safety condition, and verification reports `counterexample` with the
+  failing arguments and the Ruby exception class. If IR evaluation
   and Lean disagree, verification reports `error` with reason
   `:counterexample_mismatch` instead of a counterexample. If Lean reaches its
   recursion, heartbeat or memory limit while checking the instance, verification gives `unproved` with Lean's error.
@@ -308,13 +312,47 @@ failed example whose exception is `RSpecLean::VerificationError`.
 ## Supported Ruby subset
 
 Expressions are pure. The arithmetic subset includes
-Integer literals, `+`, `-`, `*`, unary `-`, comparisons, `==`, `!=`, `&&`, `||`,
-`!`, local variables and assignment. Only Integer receivers support `abs`.
+Integer literals, already-loaded Integer and plain UTF-8 String constants,
+`+`, `-`, `*`, `/`, `%`, `div`, `modulo`, unary `-`, comparisons, `==`, `!=`,
+`&&`, `||`, `!`, local variables and assignment. Integer receivers also support
+`abs`, `clamp(a, b)`, `between?(a, b)`, `zero?`, `positive?`, `negative?`,
+`even?`, and `odd?`, and two-element Integer Array literals support
+`[a, b].min` and `[a, b].max`.
 Arrays of Integers add the operations of [Arrays of Integers](#arrays-of-integers).
 Conditional expressions include the ternary form. Preconditions use
 `if`/`elsif`/`else` or modifier `if`. A guarded expectation proves only the
 implication from its branch condition. The absolute example says nothing
 about negative inputs.
+
+### Division, bounds checks, predicates and constants
+
+- **Ruby floor division (`/`, `%`, `div`, `modulo`)**: Division and modulo follow
+  Ruby's floor semantics (`Int.fdiv` and `Int.fmod` in Lean), matching Ruby for
+  both positive and negative divisors (for example `7 / -2 == -4` and
+  `7 % -2 == -1`). For every division or modulo expression, the prover
+  separately proves that the divisor cannot be zero under the enclosing guards
+  and branches; when a zero divisor is reachable, verification reports a
+  `counterexample` with the failing inputs and `ZeroDivisionError`. For variable
+  divisors, the prover adds the floor-division properties
+  (`b * fdiv a b + fmod a b = a`, and `0 ≤ fmod a b < b` for `b > 0`, with the
+  symmetric bounds for `b < 0`) per division expression.
+- **`[a, b].min`, `[a, b].max`, `clamp(a, b)` and `between?(a, b)`**: Only
+  two-element Integer Array literals (`[a, b].min` and `[a, b].max`) are
+  supported here; `xs.min` and `xs.max` on a general `[Integer]` remain
+  unsupported because they return `nil` on `[]`. `x.clamp(a, b)` takes two
+  Integer arguments and separately proves `a <= b` under the enclosing guards
+  and branches; when `a > b` is reachable, verification reports a
+  `counterexample` with the failing inputs and `ArgumentError`.
+  `x.between?(a, b)` returns `a <= x && x <= b` (and `false` when `a > b`,
+  matching Ruby).
+- **Integer predicates**: `zero?`, `positive?`, `negative?`, `even?`, and `odd?`
+  accept an Integer receiver with no arguments and return a Boolean.
+- **Integer and String constants**: Constant references (`LIMIT`, `Mod::LIMIT`,
+  `::LIMIT`) in both the method under test and the proof block resolve only
+  already-loaded constants in the enclosing lexical and ancestor scopes,
+  never triggering `autoload` or `const_missing`. Only `Integer` and plain,
+  valid UTF-8 `String` values (direct instances of `String` without singleton
+  methods) are accepted; all other constants are `unsupported`.
 
 ### Strings, booleans and optional results
 
@@ -437,8 +475,10 @@ targets. Literal `let` names unrelated to the receiver are allowed.
 Verification verifies method ownership (`target` for instance methods,
 `target.singleton_class` for class and module methods), checks the loaded
 `InstructionSequence` against the parsed `DefNode`, and checks the owners and
-native implementations of Array methods and Integer, String, nil and Boolean
-operators, including inherited equality and negation. It rejects replacements.
+native implementations of Array methods (including `min` and `max`) and
+Integer, Numeric, Comparable, String, nil and Boolean operators and methods
+(including `/`, `%`, `div`, `modulo`, `clamp`, `between?`, `zero?`, `positive?`,
+`negative?`, `even?`, `odd?`, and inherited equality and negation). It rejects replacements.
 MRI may expose a native numeric operation through a VM delegate to C. MRI
 4.1 also uses such a delegate for `String#valid_encoding?`. In that version,
 `TrueClass`, `FalseClass` and `NilClass` define `==` directly using the
@@ -459,7 +499,10 @@ report its result honestly.
    results, optional returns and guarded returns are supported as described above.
 5. Arrays of Integers: `[Integer]` parameters and results, `length`, `sum`,
    `fetch`, `map`, `select` and the other operations above. Done.
-6. Extend the same natural syntax to Hash, `nil` returns of Array methods
-   (`xs[i]`, `first`, `min`), sorting, Arrays of other element types, broader
-   conversions and `between?`. All are outside the current subset; see
+6. Division (`/`, `%`, `div`, `modulo`), two-integer `[a, b].min`/`[a, b].max`,
+   `clamp(a, b)`, `between?`, integer predicates (`zero?`, `positive?`,
+   `negative?`, `even?`, `odd?`), and loaded Integer/String constants. Done.
+7. Extend the same natural syntax to Hash, `nil` returns of Array methods
+   (`xs[i]`, `first`, `min`), sorting, Arrays of other element types, and
+   broader conversions. All are outside the current subset; see
    [Arrays of Integers](collections.md) for the follow-ups.
