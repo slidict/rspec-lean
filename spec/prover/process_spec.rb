@@ -97,3 +97,31 @@ RSpec.describe RSpecLean::Prover::Runner, "cleanup failures" do
     end
   end
 end
+
+RSpec.describe FakeProcesses, "#gone?" do
+  include FakeProcesses
+
+  it "returns true when /proc stat disappears right after the liveness check" do
+    first = true
+    allow(Process).to receive(:kill).with(0, 123) do
+      raise Errno::ESRCH unless first
+
+      first = false
+    end
+    allow(File).to receive(:read).with("/proc/123/stat").and_raise(Errno::ENOENT)
+    expect(gone?(123)).to be(true)
+  end
+
+  it "keeps polling when /proc stat is missing for a live process" do
+    allow(Process).to receive(:kill).with(0, 123).and_return(1)
+    allow(File).to receive(:read).with("/proc/123/stat").and_raise(Errno::ENOENT)
+    allow(self).to receive(:sleep)
+    expect(gone?(123)).to be(false)
+  end
+
+  it "returns true when /proc stat reports a zombie" do
+    allow(Process).to receive(:kill).with(0, 123).and_return(1)
+    allow(File).to receive(:read).with("/proc/123/stat").and_return("123 (sleep) Z 1 123")
+    expect(gone?(123)).to be(true)
+  end
+end
