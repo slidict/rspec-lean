@@ -109,6 +109,13 @@ RSpec.describe RSpecLean::Analyzer::CoreMethods, "value dispatch" do
     expect(intact_after("")).to eq("true")
   end
 
+  it "accepts MRI's delegate definitions when TracePoint or Coverage is active" do
+    expect(intact_after("TracePoint.new(:call) {}.enable")).to eq("true")
+    expect(intact_after('require "coverage"; Coverage.start')).to eq("true")
+    forged = "Integer.class_eval('def abs = self', '<internal:numeric>', 137)"
+    expect(intact_after("TracePoint.new(:call) {}.enable; #{forged}")).to eq("false")
+  end
+
   # Ruby 4.1 defines == on these classes and String#valid_encoding? in <internal:string>.
   %w[TrueClass#== FalseClass#== NilClass#== String#valid_encoding?].each do |target|
     owner, name = target.split("#")
